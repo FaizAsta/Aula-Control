@@ -6,7 +6,7 @@
 <title>Aula Control: lighting, per-key RGB and battery for AULA keyboards</title>
 <meta name="description" content="A free, unofficial Windows and Linux app for AULA F75 keyboards. Lighting effects, per-key RGB, battery level and a live preview.">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#111111" media="(prefers-color-scheme: dark)">
 <meta property="og:title" content="Aula Control">
 <meta property="og:description" content="Free, unofficial app for AULA keyboards: lighting effects, per-key RGB, battery and a live preview.">
 <meta property="og:image" content="https://faizasta.github.io/Aula-Control/banner.png">
@@ -16,184 +16,98 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;800&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--bg:#fff;--ink:#1d1d1f;--mut:#6e6e73;--line:#dcdce1;--card:#f5f5f7;--soft:#e8e8ed;--glass:rgba(255,255,255,.75);--acc:#0060df;--accd:#0055d4;--glow:transparent;--pre:#101012;--shadow:rgba(0,0,0,.22);--font:Inter,-apple-system,"Segoe UI",sans-serif}
-@media(prefers-color-scheme:dark){:root{--bg:#000;--ink:#f5f5f7;--mut:#a1a1a6;--line:#2c2c2e;--card:#121214;--soft:#222226;--glass:rgba(0,0,0,.7);--acc:#4691ff;--pre:#000;--shadow:rgba(0,0,0,.8)}}
+:root{color-scheme:light dark;--bg:#fff;--ink:#111;--mut:#5f5f66;--line:#e2e2e6;--soft:#f3f3f5;--acc:#0b57d0;--btn:#0b57d0;--btnd:#0a47ab;--pre:#111;--bgt:rgba(255,255,255,.7);--font:Inter,-apple-system,"Segoe UI",sans-serif}
+@media(prefers-color-scheme:dark){:root{--bg:#111;--ink:#ececee;--mut:#9a9aa2;--line:#2b2b30;--soft:#1b1b1e;--acc:#6aa5ff;--pre:#0a0a0b;--bgt:rgba(17,17,17,.7)}}
 *{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:calc(90px + env(safe-area-inset-top,0px))}
-body{margin:0;background:var(--bg);color:var(--ink);font:400 1.02rem/1.6 var(--font);-webkit-font-smoothing:antialiased;overflow-x:clip}
-body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:19;background:var(--glass)}
-img{display:block;max-width:100%;height:auto}a{color:var(--acc)}h1,h2,h3,p,ul{margin:0;padding:0}
-h1,h2,h3{font-weight:600;letter-spacing:-.04em;line-height:1.08;text-wrap:balance}
-h1{font-size:clamp(2.9rem,9vw,6rem);max-width:11ch;margin:0 auto}h2{font-size:clamp(2rem,5vw,3.3rem);text-align:center}h3{font-size:1.45rem}
-a:focus-visible,button:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
-/* liquid glass: the engine from Aula Control 1.5.5 (src/js/glass.js + css/glass.css + css/glass-normal.css), see the script at the bottom.
-   Every browser gets Normal glass: one blur, a tint and a painted edge. Chromium also gets Realistic: the script gives each glass
-   surface an SVG filter that bends the picture at the rim, and switches the edge to the reflection that filter draws (html.ag-refract). */
-:root{--ag-filter:blur(11px);
-  --ag-rim:inset 0 0 0 1px rgb(20 28 50/.07),inset 1px 1px 0 rgb(255 255 255/.9),inset -1px -1px 0 rgb(255 255 255/.6),inset 0 0 16px -4px rgb(255 255 255/.55)}
-:root.ag-refract{--ag-rim:inset 0 0 0 1px rgb(20 28 50/.06)}
-@media(prefers-color-scheme:dark){
-  :root{--ag-rim:inset 0 0 0 1px rgb(255 255 255/.1),inset 1px 1px 0 rgb(255 255 255/.4),inset -1px -1px 0 rgb(255 255 255/.22),inset 0 0 16px -4px rgb(255 255 255/.12)}
-  :root.ag-refract{--ag-rim:inset 0 0 0 1px rgb(255 255 255/.07)}
-}
-/* The bar is a PANEL in the engine's terms: it holds other glass controls (the pill, the button), so it must not carry the backdrop-filter
-   itself (that would hide the picture from them). Its glass is this layer, z-index -1 inside the header's own stacking context. */
-header::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;
-  background:linear-gradient(135deg,rgb(255 255 255/.34),rgb(255 255 255/0) 36%,rgb(255 255 255/0) 72%,rgb(255 255 255/.14)),rgb(255 255 255/.52);
-  -webkit-backdrop-filter:var(--ag-filter) saturate(1.3) brightness(1.03);backdrop-filter:var(--ag-filter) saturate(1.3) brightness(1.03);box-shadow:var(--ag-rim)}
-@media(prefers-color-scheme:dark){
-  header::before{background:linear-gradient(135deg,rgb(255 255 255/.1),rgb(255 255 255/0) 34%,rgb(255 255 255/0) 72%,rgb(255 255 255/.04)),rgb(13 16 22/.56);
-    -webkit-backdrop-filter:var(--ag-filter) saturate(1.3) brightness(.9);backdrop-filter:var(--ag-filter) saturate(1.3) brightness(.9)}
-  .pill{background:rgb(255 255 255/.14);-webkit-backdrop-filter:var(--ag-filter) saturate(1.6) brightness(1.3);backdrop-filter:var(--ag-filter) saturate(1.6) brightness(1.3)}
-}
-/* The picture behind the bar changes as the page scrolls (dark screenshots under a light bar and the other way round), so the links use the full ink colour. */
-header nav a{color:color-mix(in srgb,var(--ink) 76%,transparent)}
-/* The Download button is a leaf (.ag in the engine): it carries its own backdrop-filter, tinted with the accent like .btn.primary.ag. */
-header .btn.p{border-color:transparent;background:color-mix(in srgb,var(--acc) 82%,transparent);-webkit-backdrop-filter:var(--ag-filter) saturate(1.5) brightness(.95);backdrop-filter:var(--ag-filter) saturate(1.5) brightness(.95);
-  box-shadow:var(--ag-rim),0 8px 22px -10px var(--acc)}
-header .btn.p:hover{background:color-mix(in srgb,var(--accd) 88%,transparent);box-shadow:var(--ag-rim),0 10px 26px -8px var(--acc)}
-@media(prefers-reduced-transparency:reduce){
-  header::before{background:var(--card);-webkit-backdrop-filter:none;backdrop-filter:none}
-  .pill{background:var(--soft);-webkit-backdrop-filter:none;backdrop-filter:none}
-}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 1rem/1.65 var(--font);-webkit-font-smoothing:antialiased;overflow-x:clip}
+img{display:block;max-width:100%;height:auto}a{color:var(--acc)}h1,h2,h3,h4,p,ul{margin:0;padding:0}
+h1,h2,h3{font-weight:600;letter-spacing:-.02em;line-height:1.2}
+h1{font-size:clamp(2rem,6vw,2.9rem)}h2{font-size:1.6rem}h3{font-size:1.15rem}
+a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
 
-/* nav */
-header{position:sticky;top:calc(10px + env(safe-area-inset-top,0px));z-index:20;width:calc(100% - 24px);max-width:1040px;margin:10px auto 0;display:flex;align-items:center;justify-content:space-between;gap:16px;
-  padding:9px 9px 9px 19px;border-radius:999px;background:transparent;box-shadow:0 10px 28px -20px rgb(0 0 0/.3)}
-.brand{display:flex;align-items:center;gap:10px;font-weight:800;color:var(--ink);text-decoration:none;letter-spacing:-.01em}
-.brand svg{width:28px;height:28px}
-nav{display:flex;gap:2px;margin-left:auto}
-nav{position:relative}
-nav a{position:relative;z-index:1;padding:8px 14px;border-radius:999px;color:var(--mut);text-decoration:none;font-weight:500;font-size:.9rem;transition:color .2s}
-nav a:hover,nav a.on{color:var(--ink)}
-.pill{position:absolute;top:0;left:0;height:100%;width:0;border-radius:999px;opacity:0;pointer-events:none;
-  background:rgb(14 16 22/.07);-webkit-backdrop-filter:var(--ag-filter) saturate(1.6) brightness(1.04);backdrop-filter:var(--ag-filter) saturate(1.6) brightness(1.04);box-shadow:var(--ag-rim);
-  transition:transform .4s cubic-bezier(.4,0,.2,1),width .4s cubic-bezier(.4,0,.2,1),opacity .25s}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:19;background:var(--bg)}
+header{position:sticky;top:calc(10px + env(safe-area-inset-top,0px));z-index:20;width:calc(100% - 24px);max-width:720px;height:56px;margin:10px auto 0;padding:0 10px 0 14px;display:flex;align-items:center;justify-content:space-between;gap:16px;background:var(--bgt);-webkit-backdrop-filter:blur(14px) saturate(1.5);backdrop-filter:blur(14px) saturate(1.5);border:1px solid var(--line);border-radius:999px;box-shadow:0 8px 24px -12px rgba(0,0,0,.28)}
+.brand{display:flex;align-items:center;gap:10px;color:var(--ink);font-weight:600;text-decoration:none}.brand svg{display:block;width:32px;height:32px}
+.btn{display:inline-block;padding:10px 20px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink);font-weight:500;text-decoration:none}
+.btn:hover{border-color:var(--ink)}
+.btn.p{background:var(--btn);border-color:var(--btn);color:#fff}.btn.p:hover{background:var(--btnd);border-color:var(--btnd)}
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:28px}
+header .btn{padding:0 16px;height:36px;line-height:34px;font-size:.92rem;white-space:nowrap}
 
-.w{max-width:1084px;margin:0 auto;padding:0 22px}.narrow{max-width:760px}header{min-height:60px}
-.lead{color:var(--mut);max-width:48ch;margin:18px auto 0;text-align:center;font-size:1.18rem}
-.btn{display:inline-block;padding:13px 30px;border-radius:99px;background:var(--soft);color:var(--ink);font-weight:500;text-decoration:none}
-.btn.p{background:#0866ff;color:#fff}.btn.p:hover{background:var(--accd)}
-.btns{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:30px}
-.hero{text-align:center;padding-top:104px}.small{color:var(--mut);font-size:.88rem;margin-top:16px}
-.stage{position:relative;isolation:isolate;margin-top:72px}
-.stage::before{content:"";position:absolute;inset:6% 5% -3%;z-index:-1;border-radius:50%;background:linear-gradient(90deg,#ff2d55,#ff9f0a,#30d158,#0a84ff,#bf5af2);filter:blur(70px);opacity:.6}
-.stage img{width:100%;border-radius:clamp(10px,2vw,22px);border:1px solid var(--line)}
-section{padding-top:144px}
-.bento{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:52px}
-.tile{display:flex;flex-direction:column;min-width:0;margin:0;padding:30px 30px 0;border-radius:28px;background:var(--card);overflow:hidden;text-align:center}
-.tile p{color:var(--mut);margin-top:10px}.tile a{display:block;margin-top:auto;padding-top:26px}
-.tile img{width:100%;border:1px solid var(--line);border-bottom:0;border-radius:14px 14px 0 0}
-.big,.fx{grid-column:1/-1}.big a{width:100%;max-width:840px;margin-inline:auto}.fx{padding-bottom:36px}
-.caps{list-style:none;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:24px}.caps li{padding:7px 16px;border-radius:99px;background:var(--soft);font-size:.9rem}
-.rows{margin-top:36px}.tabs{justify-content:center;margin-top:32px}
-.tabs button{padding:8px 16px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--mut);font:500 .92rem var(--font);cursor:pointer}
-.tabs button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
-.rows{list-style:none;background:var(--card);border-radius:18px;padding:4px 22px}
-.rows li{display:flex;justify-content:space-between;padding:17px 0;font-weight:600}.rows li+li{border-top:1px solid var(--line)}
-.rows span{font-weight:400;color:var(--mut)}.rows .ok{color:var(--acc);font-weight:600}
-.note{color:var(--mut);font-size:.92rem;margin-top:18px}
-.tabs{display:flex;gap:8px}.panel{background:var(--card);border-radius:18px;padding:24px 24px 12px;margin-top:14px;min-width:0}
-ol{margin:0;padding-left:20px}ol li{margin-bottom:14px;padding-left:6px}
-code{font:.85em ui-monospace,Consolas,monospace;background:var(--soft);padding:2px 6px;border-radius:5px;overflow-wrap:anywhere}
-.cmd{margin-top:10px}pre{margin:0 0 8px;padding:14px;border-radius:10px;background:var(--pre);color:#e4e4e7;white-space:pre-wrap;overflow-wrap:anywhere;font:.8rem/1.6 ui-monospace,Consolas,monospace}
-.copy{padding:5px 14px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink);font:500 .82rem var(--font);cursor:pointer}
-.cta{margin-top:128px;padding:56px 28px;border-radius:24px;background:#0a0b0e;color:#fff;text-align:center}.cta .btns{justify-content:center}.cta .btn{color:#fff;border-color:#33363e}
-.cta+.note{max-width:70ch;margin:28px auto 0;text-align:center}
-footer{margin-top:72px;padding:24px 0 48px;border-top:1px solid var(--line);color:var(--mut);font-size:.9rem}
-footer .w{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:16px}.social{display:flex;gap:18px}.social a{color:var(--mut);display:flex;padding:6px}.social svg{width:20px;height:20px}
-.cta{background:var(--card);color:var(--ink)}.cta .btn{color:var(--ink);border:0}.cta .btn.p{color:#fff}
-@media(prefers-color-scheme:light){.stage::before{opacity:.42}}
-@media(prefers-color-scheme:dark){nav .pill{background:rgb(255 255 255/.14)}}
-/* back to top */
-.top{position:fixed;right:18px;bottom:calc(18px + env(safe-area-inset-bottom,0px));z-index:15;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;padding:0;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;
-  box-shadow:0 8px 24px -10px var(--shadow);opacity:0;visibility:hidden;transform:translateY(12px);transition:.2s}
-.top.show{opacity:1;visibility:visible;transform:none}
-.top:hover{box-shadow:0 0 22px -2px var(--glow)}
-.top svg{width:20px;height:20px}
+.w{max-width:720px;margin:0 auto;padding:0 22px}
+.lead{color:var(--mut);max-width:54ch;margin-top:14px;font-size:1.08rem}
+.hero{padding-top:64px}.small{color:var(--mut);font-size:.88rem;margin-top:14px}
+.stage{margin-top:44px}.stage img{width:100%;border:1px solid var(--line);border-radius:20px}
+section{padding-top:88px}
+.note{color:var(--mut);font-size:.92rem;margin-top:16px}
 
-/* liquid glass settings: a tuning panel (button bottom left). Hidden: open index.html?glass to show it. */
-.gs-btn{position:fixed;left:18px;bottom:calc(18px + env(safe-area-inset-bottom,0px));z-index:16;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;padding:0;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;
-  box-shadow:0 8px 24px -10px var(--shadow);transition:.2s}
-.gs-btn[hidden]{display:none}
-.gs-btn:hover{box-shadow:0 0 22px -2px var(--glow)}
-.gs-btn[aria-expanded="true"]{border-color:var(--acc);color:var(--acc)}
-.gs-btn svg{width:22px;height:22px}
-.gs-panel{position:fixed;left:18px;bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:17;width:min(340px,calc(100% - 36px));max-height:min(66vh,580px);overflow:auto;overscroll-behavior:contain;padding:16px;
-  border:1px solid var(--line);border-radius:22px;background:var(--card);box-shadow:0 30px 80px -24px var(--shadow);font-size:.88rem;line-height:1.4}
-.gs-panel [hidden],.gs-panel[hidden]{display:none!important}
-.gs-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
-.gs-top b{font-size:1rem;letter-spacing:-.01em}
-.gs-x{width:32px;height:32px;border-radius:50%;border:1px solid var(--line);background:transparent;color:var(--mut);font:400 1.2rem/1 var(--font);cursor:pointer}
-.gs-x:hover{color:var(--ink);border-color:var(--acc)}
-.gs-lab{display:block;margin:14px 0 6px;font-size:.72rem;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--mut)}
-.gs-seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:999px;background:var(--soft)}
-.gs-chips{display:flex;flex-wrap:wrap;gap:6px}
-.gs-seg button,.gs-chips button,.gs-foot button{min-height:38px;padding:0 14px;border-radius:999px;border:1px solid transparent;background:transparent;color:var(--mut);font:600 .84rem var(--font);cursor:pointer;transition:.15s}
-.gs-chips button{border-color:var(--line)}
-.gs-seg button:hover,.gs-chips button:hover{color:var(--ink)}
-.gs-seg button[aria-checked="true"]{background:var(--card);color:var(--ink);box-shadow:0 1px 6px -1px var(--shadow)}
-.gs-chips button[aria-pressed="true"]{background:var(--acc);border-color:var(--acc);color:#fff}
-.gs-seg button:disabled{opacity:.4;cursor:not-allowed}
-.gs-hint{margin-top:8px;font-size:.8rem;color:var(--mut)}
-.gs-row{margin-top:12px}
-.gs-row label{display:flex;justify-content:space-between;gap:10px;font-weight:600}
-.gs-row output{font-variant-numeric:tabular-nums;color:var(--mut);font-weight:500}
-.gs-row input{display:block;width:100%;margin:8px 0 0;accent-color:var(--acc)}
-.gs-foot{display:flex;gap:8px;position:sticky;bottom:0;margin:12px -16px -16px;padding:12px 16px 16px;background:var(--card);border-radius:0 0 22px 22px}
-.gs-foot button{flex:1;border-color:var(--line);color:var(--ink)}
-.gs-foot button.p{background:var(--acc);border-color:var(--acc);color:#fff}
-.gs-foot button:hover{border-color:var(--acc)}
+.bento{margin-top:12px}
+.tile{margin:14px 0 0;padding:24px;border:1px solid var(--line);border-radius:20px;min-width:0}
+.tile p{color:var(--mut);margin-top:6px}.tile a{display:block;margin-top:18px}
+.tile img{width:100%;border:1px solid var(--line);border-radius:12px}
+.caps{list-style:none;display:flex;flex-wrap:wrap;gap:6px;margin-top:16px}.caps li{padding:4px 12px;border:1px solid var(--line);border-radius:999px;font-size:.88rem}
 
-/* viewer */
+.rows{list-style:none;margin-top:24px;padding:0 18px;border:1px solid var(--line);border-radius:16px}
+.rows li{display:flex;justify-content:space-between;padding:14px 0;border-bottom:1px solid var(--line);font-weight:500}
+.rows li:last-child{border-bottom:0}.rows span{font-weight:400;color:var(--mut)}.rows .ok{color:var(--acc);font-weight:500}
+
+.tabs{display:flex;gap:8px;margin-top:28px}
+.tabs button,.rf button{padding:7px 16px;border:1px solid var(--line);border-radius:999px;background:none;color:var(--mut);font:500 .92rem var(--font);cursor:pointer}
+.tabs button[aria-pressed=true],.rf button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.panel{margin-top:14px;padding:20px 20px 4px;border:1px solid var(--line);border-radius:16px;min-width:0}
+ol{margin:0;padding-left:20px}ol li{margin-bottom:12px;padding-left:6px}
+code{font:.85em ui-monospace,Consolas,monospace;background:var(--soft);padding:2px 7px;border-radius:8px;overflow-wrap:anywhere}
+.cmd{margin-top:10px}pre{margin:0 0 8px;padding:12px 14px;border-radius:12px;background:var(--pre);color:#e4e4e7;white-space:pre-wrap;overflow-wrap:anywhere;font:.8rem/1.6 ui-monospace,Consolas,monospace}
+.copy{padding:4px 14px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink);font:500 .82rem var(--font);cursor:pointer}
+
+.vh{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-top:44px}.vh h3{font-size:1.15rem}
+.rf{display:flex;gap:8px}#rels{margin-top:6px}
+.rel{margin-top:10px;padding:0 18px;border:1px solid var(--line);border-radius:16px}
+.rel>summary{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;padding:14px 0;cursor:pointer;font-weight:600;list-style:none}
+.rel>summary::-webkit-details-marker{display:none}
+.rel>summary::after{content:"";margin-left:auto;width:7px;height:7px;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:rotate(45deg)}
+.rel[open]>summary::after{transform:rotate(-135deg)}
+.rel time{color:var(--mut);font-weight:400;font-size:.9rem}
+.tg{font:500 .72rem var(--font);padding:2px 9px;border:1px solid var(--line);border-radius:999px;color:var(--mut)}.tg.new{background:var(--btn);border-color:var(--btn);color:#fff}
+.fg{padding:0 0 12px}.fg h4{margin:0 0 2px;font-size:.75rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
+.fg ul{list-style:none}.fg li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-top:1px solid var(--line)}.fg li:first-child{border-top:0}
+.dl{display:inline-flex;align-items:center;gap:8px;color:var(--acc);font-weight:500;text-decoration:none;overflow-wrap:anywhere}.dl:hover{text-decoration:underline}.dl svg{width:16px;height:16px;flex:none}
+.fg em{font-style:normal;color:var(--mut);font-size:.88rem;white-space:nowrap}
+.oth>summary{cursor:pointer;color:var(--mut);font-size:.88rem;padding:4px 0}
+.gh{display:block;padding:0 0 16px;font-size:.9rem;color:var(--mut)}
+
+.cta{margin-top:56px;padding:32px 24px;border:1px solid var(--line);border-radius:20px}.cta h2{font-size:1.4rem}.cta+.note{margin-top:28px}
+footer{margin-top:80px;padding:24px 0 40px;border-top:1px solid var(--line);color:var(--mut);font-size:.9rem}
+footer .w{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:16px}.social{display:flex;gap:16px}.social a{color:var(--mut);display:flex;padding:6px}.social svg{width:20px;height:20px}
+.top{position:fixed;right:18px;bottom:calc(18px + env(safe-area-inset-bottom,0px));z-index:15;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;padding:0;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;opacity:0;visibility:hidden}
+.top.show{opacity:1;visibility:visible}.top svg{width:18px;height:18px}
+
 dialog{border:0;padding:0;background:transparent;color:#fff;width:min(94vw,1180px);max-height:96vh;overflow:visible}
-dialog::backdrop{background:rgba(5,7,12,.88);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
-dialog img{margin:0 auto;border-radius:12px;max-height:78vh;width:auto}
+dialog::backdrop{background:rgba(0,0,0,.88)}
+dialog img{margin:0 auto;border-radius:16px;max-height:78vh;width:auto}
 .lb-bar{display:flex;align-items:center;justify-content:center;gap:16px;margin-top:16px}
 .lb-cap{min-width:0;text-align:center;font-weight:500}
 .lb-bar button,.lb-x{width:44px;height:44px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.1);color:#fff;font:400 1.5rem/1 var(--font);cursor:pointer}
 .lb-x{position:absolute;top:-56px;right:0}
 
-@media(max-width:860px){.hero{padding-top:56px}.stage{margin-top:48px}section{padding-top:96px}.bento{grid-template-columns:minmax(0,1fr)}.tile{padding:26px 22px 0}.fx{padding-bottom:26px}.cta{margin-top:80px}
-header{padding:9px;gap:6px}.brand span,nav a[href^=http]{display:none}nav a{padding:8px 11px;font-size:.86rem}}
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
-header{height:60px;padding:12px}header .brand{flex:none}header .brand svg{display:block;width:36px;height:36px}nav a{line-height:20px}
-header::before{background:rgb(255 255 255/.86)}
-@media(prefers-color-scheme:dark){header::before{background:rgb(13 16 22/.86)}}
-@media(prefers-reduced-transparency:reduce){header::before{background:var(--card)}}
-section{scroll-margin-top:-144px}
-@media(max-width:860px){section{scroll-margin-top:-96px}}
-@media(max-width:360px){nav a{padding:8px 7px;font-size:.8rem}}
-
-/* Download list: every version, each file a direct download */
-.vh{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-top:48px}.vh h3{margin:0;font-size:1.3rem}
-.rf{display:flex;gap:8px}.rf button{padding:8px 16px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--mut);font:500 .92rem var(--font);cursor:pointer}
-.rf button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
-.rel{background:var(--card);border-radius:18px;margin-top:12px;padding:0 22px}
-.rel>summary{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;padding:17px 0;cursor:pointer;font-weight:600;list-style:none}
-.rel>summary::-webkit-details-marker{display:none}
-.rel>summary::after{content:"";margin-left:auto;width:8px;height:8px;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:rotate(45deg)}
-.rel[open]>summary::after{transform:rotate(-135deg)}
-.rel time{color:var(--mut);font-weight:400;font-size:.9rem}
-.tg{font:600 .72rem var(--font);padding:3px 9px;border-radius:99px;background:var(--soft);color:var(--mut)}.tg.new{background:var(--acc);color:#fff}
-.fg{padding:2px 0 14px}.fg h4{margin:0 0 4px;font-size:.78rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--mut)}
-.fg ul{list-style:none;margin:0;padding:0}.fg li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}.fg li:first-child{border-top:0}
-.dl{display:inline-flex;align-items:center;gap:8px;color:var(--acc);font-weight:500;text-decoration:none;overflow-wrap:anywhere}.dl:hover{text-decoration:underline}.dl svg{width:16px;height:16px;flex:none}
-.fg em{font-style:normal;color:var(--mut);font-size:.88rem;white-space:nowrap}
-.oth>summary{cursor:pointer;color:var(--mut);font-size:.88rem;padding:4px 0}
-.gh{display:block;padding:0 0 18px;font-size:.9rem;color:var(--mut)}
+#downloadsView .vh{margin-top:0}
+@media(max-width:560px){.hero{padding-top:44px}section{padding-top:64px}.cta{margin-top:56px}}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){header{background:var(--bg)}}
+@media(prefers-reduced-transparency:reduce){header{background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
 </head>
 <body>
 
 <header>
   <a class="brand" href="#top" aria-label="Aula Control"><svg viewBox="0 0 512 512" aria-hidden="true"><rect x="16" y="16" width="480" height="480" rx="112" fill="#0053f1"/><path d="M221.9 128.4A35.5 35.5 0 0 1 284.6 126.6L396.2 323.3A39.4 39.4 0 0 1 327.7 362.4L252.9 232.2A38.4 38.4 0 0 0 185.8 269.7L216.1 325.3A38.5 38.5 0 0 1 182.3 382.2L115.7 382.2A12 12 0 0 1 104.9 364.8Z" fill="#fff"/></svg><span>Aula Control</span></a>
-  <nav aria-label="Main"><span class="pill" aria-hidden="true"></span><a href="#features">Features</a><a href="#models">Keyboards</a><a href="#download">Install</a><a href="https://discord.gg/BdeQygyRwN">Discord</a></nav>
+  <a class="btn p" id="navBtn" href="#downloads">Download</a>
 </header>
 <main id="top">
 <div class="w hero">
   <h1>Light up your AULA keyboard.</h1>
   <p class="lead">Lighting, per-key colour and battery for your F75. Free and unofficial.</p>
-  <div class="btns"><a class="btn p" data-dl href="https://github.com/FaizAsta/Aula-Control/releases">Download</a><a class="btn" href="#features">See what it does</a></div>
+  <div class="btns"><a class="btn" href="#features">See what it does</a></div>
   <p class="small">Windows 10 and 11, and 64-bit Linux</p>
   <div class="stage"><img fetchpriority="high" src="screenshots/lighting-glass.png" width="2400" height="1600" alt="The Lighting tab with a live preview of an AULA F75"></div>
 </div>
@@ -210,7 +124,7 @@ section{scroll-margin-top:-144px}
 </div></section>
 <section id="download"><div class="w narrow">
   <h2>Install</h2>
-  <p class="lead">Every download button starts the download straight away. Every version is listed below.</p>
+  <p class="lead">Every download button starts the download straight away. <a href="#downloads">See every version</a>.</p>
   <div class="tabs"><button type="button" data-t="win" aria-pressed="true">Windows</button><button type="button" data-t="lin" aria-pressed="false">Linux (untested)</button></div>
   <div class="panel" id="win"><ol>
           <li>Download <a data-asset="Aula-Control-Setup.exe" href="https://github.com/FaizAsta/Aula-Control/releases"><code>Aula-Control-Setup.exe</code></a> and run it. No admin rights needed. Or take <a data-asset="Aula-Control-Portable.exe" href="https://github.com/FaizAsta/Aula-Control/releases"><code>Aula-Control-Portable.exe</code></a>, which needs no install.</li>
@@ -223,587 +137,28 @@ section{scroll-margin-top:-144px}
           <li>The AppImage cannot set up keyboard access itself. Download <a data-asset="99-aula-control.rules" href="https://github.com/FaizAsta/Aula-Control/releases"><code>99-aula-control.rules</code></a> from the same release, run this, then replug the keyboard:
             <div class="cmd"><pre>sudo cp 99-aula-control.rules /etc/udev/rules.d/ &amp;&amp; sudo udevadm control --reload-rules &amp;&amp; sudo udevadm trigger</pre><button class="copy" type="button">Copy</button></div></li>
         </ol></div>
-  <div class="vh"><h3>All downloads</h3><div class="rf" role="group" aria-label="Filter versions"><button type="button" data-f="all" aria-pressed="true">All versions</button><button type="button" data-f="stable" aria-pressed="false">Stable only</button></div></div>
-  <div id="rels" aria-live="polite"><p class="note" id="relsMsg">Loading versions…</p><noscript><p class="note">Turn on JavaScript to see every version here, or open the <a href="https://github.com/FaizAsta/Aula-Control/releases">Releases page</a>.</p></noscript></div>
   <p class="note"><b>No keyboard?</b> Press Start, open <b>Demo keyboards</b> and pick a demo F75, F75 Max or F75 HE. <b>Stuck?</b> Open Settings, Connection help and save a log, then ask on <a href="https://discord.gg/BdeQygyRwN">Discord</a>. The red low-battery light only works while the app is running, so turn on Start with Windows if you want it always on.</p>
-  <div class="cta"><h2>Try it with your keyboard</h2><div class="btns"><a class="btn p" data-dl href="https://github.com/FaizAsta/Aula-Control/releases">Download</a><a class="btn" href="https://discord.gg/BdeQygyRwN">Join the Discord</a></div></div>
+  <div class="cta"><h2>Try it with your keyboard</h2><div class="btns"><a class="btn" href="https://discord.gg/BdeQygyRwN">Join the Discord</a></div></div>
   <p class="note">Made for myself, shared for anyone. I built this because AULA’s official software is hard to use. It was made with the help of AI, it is free, and you use it at your own risk. It has been tested on the AULA F75, F75 Pro, F75 Max and F75 HE. The F87 is untested. Not affiliated with AULA.</p>
 </div></section>
+</main>
+<main id="downloadsView" hidden>
+<div class="w hero">
+  <div class="vh" id="all-downloads"><h3>All downloads</h3><div class="rf" role="group" aria-label="Filter versions"><button type="button" data-f="all" aria-pressed="true">All versions</button><button type="button" data-f="stable" aria-pressed="false">Stable only</button></div></div>
+  <div id="rels" aria-live="polite"><p class="note" id="relsMsg">Loading versions…</p><noscript><p class="note">Turn on JavaScript to see every version here, or open the <a href="https://github.com/FaizAsta/Aula-Control/releases">Releases page</a>.</p></noscript></div>
+  <p class="note">Using the AppImage? Also download <code>99-aula-control.rules</code> and follow the <a href="#download">Linux install steps</a>.</p>
+</div>
 </main>
 <footer><div class="w">
   <span>Aula Control is not affiliated with AULA.</span>
   <span class="social">
     <a href="https://github.com/FaizAsta/Aula-Control" aria-label="GitHub" title="GitHub"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg></a>
     <a href="https://discord.gg/BdeQygyRwN" aria-label="Discord" title="Discord"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.74 19.74 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.1 13.1 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.291a.074.074 0 0 1 .078-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .079.009c.12.099.246.198.373.292a.077.077 0 0 1-.006.127 12.3 12.3 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.84 19.84 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.06.06 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg></a>
-    <a href="https://github.com/FaizAsta/Aula-Control/releases" aria-label="Releases" title="Releases"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg></a>
   </span>
 </div></footer>
 
-<button class="gs-btn" id="gsBtn" type="button" aria-label="Liquid glass settings" aria-expanded="false" aria-controls="gsPanel" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
-<div class="gs-panel" id="gsPanel" role="group" aria-label="Liquid glass settings" hidden>
-  <div class="gs-top"><b>Liquid glass</b><button class="gs-x" id="gsX" type="button" aria-label="Close">×</button></div>
-  <span class="gs-lab">Glass type</span>
-  <div class="gs-seg" role="radiogroup" aria-label="Glass type">
-    <button type="button" role="radio" data-type="normal">Normal</button>
-    <button type="button" role="radio" data-type="realistic">Realistic</button>
-  </div>
-  <p class="gs-hint" id="gsHint"></p>
-  <span class="gs-lab">Glass style</span>
-  <div class="gs-chips" role="group" aria-label="Glass style">
-    <button type="button" data-preset="clear" aria-pressed="false">Clear</button>
-    <button type="button" data-preset="blur" aria-pressed="false">Blur</button>
-    <button type="button" data-preset="frosted" aria-pressed="false">Frosted</button>
-    <button type="button" data-preset="default" aria-pressed="false">Default</button>
-  </div>
-  <div class="gs-row"><label for="gsBlur">Blur <output id="gsBlurV"></output></label><input id="gsBlur" data-k="blur" type="range" min="0" max="12" step="0.5"></div>
-  <div class="gs-row" data-real><label for="gsBezel">Edge width <output id="gsBezelV"></output></label><input id="gsBezel" data-k="bezel" type="range" min="4" max="28" step="1"></div>
-  <div class="gs-row" data-real><label for="gsAmount">Refraction <output id="gsAmountV"></output></label><input id="gsAmount" data-k="amount" type="range" min="0" max="60" step="1"></div>
-  <div class="gs-row" data-real><label for="gsChroma">Colour fringe <output id="gsChromaV"></output></label><input id="gsChroma" data-k="chroma" type="range" min="0" max="100" step="5"></div>
-  <div class="gs-foot"><button type="button" id="gsReset">Reset</button><button type="button" class="p" id="gsCopy">Copy values</button></div>
-</div>
 <button class="top" id="toTop" type="button" aria-label="Back to top"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
 <dialog id="lb" aria-label="Screenshot viewer"><button class="lb-x" type="button" aria-label="Close">×</button><img alt=""><div class="lb-bar"><button class="lb-p" type="button" aria-label="Previous">‹</button><span class="lb-cap"></span><button class="lb-n" type="button" aria-label="Next">›</button></div></dialog>
-<script>
-/* Liquid glass engine, ported from Aula Control 1.5.5 (src/js/glass.js). Same displacement map, same rim reflection, same SVG filter, same numbers
-   as the app's default "Blur glass" look. What is left out is what a web page does not have: the settings, the GPU renderer, sliders and scroll bars.
-
-   How it works: every glass surface gets its own SVG filter. A canvas draws a displacement map for the surface's size and corner radius (at the
-   rim it pushes each pixel towards the middle, fading to nothing inside). The filter blurs what is behind the surface, shifts it by that map and
-   adds a thin reflection along the edge. CSS applies it with backdrop-filter (--ag-filter). Only Chromium can use an SVG filter there; every other
-   browser keeps the Normal glass the CSS above already paints. */
-(() => {
-  'use strict';
-  const root = document.documentElement;
-  const uad = navigator.userAgentData;
-  const chromium = uad && uad.brands ? uad.brands.some((b) => /Chromium/i.test(b.brand)) : /Chrome\//.test(navigator.userAgent) && !/(CriOS|FxiOS|EdgiOS|OPiOS)/.test(navigator.userAgent);
-  const api = { chromium, surface() {}, fit() {} };
-  window.AulaGlass = api;
-  const canBend = chromium && !!document.createElement('canvas').getContext; // only Chromium can bend the picture with an SVG filter
-
-  // The settings, as in the app (Settings > Theme > Liquid glass): the four numbers, the four ready-made looks and the glass type.
-  const DEFAULTS = { blur: 1.5, bezel: 8, amount: 60, chroma: 0 }; // px, px, px, percent: this page's look (tuned with the settings panel)
-  const LIMITS = { blur: [0, 12], bezel: [4, 28], amount: [0, 60], chroma: [0, 100] };
-  const PRESETS = {
-    clear: { blur: 0, bezel: 16, amount: 40, chroma: 35 },
-    blur: { blur: 2.5, bezel: 14, amount: 30, chroma: 30 }, // the app's default Blur glass
-    frosted: { blur: 9, bezel: 10, amount: 12, chroma: 0 },
-    default: { blur: 2.5, bezel: 14, amount: 60, chroma: 0 },
-  };
-  const NORMAL_BLUR = 4.5; // Normal glass has nothing that bends, so one point of the Blur slider is worth this many px of blur
-  const STORE = 'aula.glass.page'; // the tuning panel remembers what you set in this browser
-  const TUNING = /[?&]glass(=|&|$)/.test(location.search); // index.html?glass shows the settings button; without it the page always uses DEFAULTS
-  const clean = (p) => {
-    const out = {};
-    for (const k of Object.keys(DEFAULTS)) {
-      const v = p && p[k] != null && p[k] !== '' && Number.isFinite(+p[k]) ? +p[k] : DEFAULTS[k];
-      out[k] = Math.min(LIMITS[k][1], Math.max(LIMITS[k][0], v));
-    }
-    return out;
-  };
-  let saved = {};
-  try {
-    if (TUNING) saved = JSON.parse(localStorage.getItem(STORE) || '{}') || {};
-  } catch (e) {
-    saved = {};
-  }
-  const params = clean(saved);
-  const DEFAULT_TYPE = canBend ? 'realistic' : 'normal';
-  let type = canBend && (saved.type === 'normal' || saved.type === 'realistic') ? saved.type : DEFAULT_TYPE;
-  // LIGHT glass is one plain blur and a painted edge, no SVG filter: Normal always, Realistic while Refraction is 0 (nothing to bend).
-  const isLight = () => !canBend || type === 'normal' || params.amount === 0;
-  const lightBlur = () => (type === 'normal' ? Math.round(params.blur * NORMAL_BLUR * 10) / 10 : Math.round(params.blur * 10) / 10);
-  const presetOf = () => {
-    for (const name of Object.keys(PRESETS)) if (Object.keys(DEFAULTS).every((k) => params[k] === PRESETS[name][k])) return name;
-    return 'custom';
-  };
-  const PANEL = { bezel: 1.6, amount: 0.6, blur: 2 }; // a box is big next to its rim: wider, stronger bend and a little more frost
-  const PANEL_FRINGE = 0.5;
-  const PANEL_RIM = { gain: 1.45, lift: 0.05, floor: 0.12, width: -0.5 };
-  const panelFrost = (panel) => (panel ? PANEL.blur * Math.min(1, params.blur / 2.5) : 0);
-  const REACH = 0.3; // the strongest pull, as a share of the shorter side
-  const FRINGE = 0.1; // the widest gap between the red and the blue shift, as a share of the shorter side
-  const FLAT_BELOW = 36; // px: under this a surface is only frosted
-  const FRINGE_FROM = 64; // px: the red/blue split is only for surfaces at least this size
-  const RIM = {
-    light: [-0.62, -0.78], // direction towards the light: top left
-    floor: 0.2, hi: 1, bounce: 0.7, power: 1.3, sat: 1.5, gain: 2.2, lift: 0.12,
-    width: [2, 3], widthShare: 0.05,
-    lens: { gain: 2.8, lift: 0.3, floor: 0.4, width: 0.9 }, // the sliding highlight: a clear lens, so a brighter, deeper reflection
-    pull: [3, 9], pullShare: 0.32,
-  };
-  const lensRim = (lens) => (lens === 'panel' ? PANEL_RIM : lens ? RIM.lens : null);
-
-  // ---- displacement map: for a w x h rounded box, where each pixel at the rim should look from (R = x, G = y; 128 = still).
-  const maps = new Map();
-  const MAPS_MAX = 120;
-  function trimMaps() {
-    while (maps.size >= MAPS_MAX) maps.delete(maps.keys().next().value);
-  }
-  let scratch = null;
-  function scratchCanvas(w, h) {
-    if (!scratch) {
-      const cv = document.createElement('canvas');
-      scratch = { cv, ctx: cv.getContext('2d') };
-    }
-    scratch.cv.width = w;
-    scratch.cv.height = h;
-    return scratch;
-  }
-  const dpr = () => Math.min(3, Math.max(1, window.devicePixelRatio || 1));
-  const FLAT = new Uint32Array(1);
-  new Uint8Array(FLAT.buffer).set([128, 128, 128, 255]);
-  function mapUrl(w, h, r, bezel) {
-    const key = `${w}x${h}r${Math.round(r)}b${bezel}`;
-    if (maps.has(key)) return maps.get(key);
-    trimMaps();
-    const mw = Math.max(1, w);
-    const mh = Math.max(1, h);
-    const mb = Math.max(1, bezel);
-    const { cv, ctx } = scratchCanvas(mw, mh);
-    const img = ctx.createImageData(mw, mh);
-    const px = img.data;
-    new Uint32Array(px.buffer).fill(FLAT[0]);
-    const hw = mw / 2;
-    const hh = mh / 2;
-    const side = Math.ceil(mb) + 1;
-    const cell = (x, y) => {
-      const cx = x + 0.5 - hw;
-      const cy = y + 0.5 - hh;
-      const qx = Math.abs(cx) - (hw - r);
-      const qy = Math.abs(cy) - (hh - r);
-      const outside = Math.hypot(Math.max(qx, 0), Math.max(qy, 0));
-      const depth = r - outside - Math.min(Math.max(qx, qy), 0); // how far inside the rim this pixel is
-      if (depth >= mb) return;
-      let nx;
-      let ny; // outward normal
-      if (qx > 0 && qy > 0) {
-        const len = Math.hypot(qx, qy);
-        nx = (Math.sign(cx) * qx) / len;
-        ny = (Math.sign(cy) * qy) / len;
-      } else if (qx > qy) {
-        nx = Math.sign(cx);
-        ny = 0;
-      } else {
-        nx = 0;
-        ny = Math.sign(cy);
-      }
-      const t = Math.max(depth, 0) / mb;
-      const mag = (1 - t) * (1 - t); // strongest on the rim, eases to nothing
-      const i = (y * mw + x) * 4;
-      px[i] = Math.round(127.5 - nx * mag * 127.5); // look from further in: the rim bends the picture inwards
-      px[i + 1] = Math.round(127.5 - ny * mag * 127.5);
-    };
-    for (let y = 0; y < mh; y++) {
-      const qy = Math.abs(y + 0.5 - hh) - (hh - r);
-      if (qy >= -mb - 1 || side * 2 >= mw) {
-        for (let x = 0; x < mw; x++) cell(x, y);
-      } else {
-        for (let x = 0; x < side; x++) cell(x, y);
-        for (let x = mw - side; x < mw; x++) cell(x, y);
-      }
-    }
-    ctx.putImageData(img, 0, 0);
-    const url = cv.toDataURL('image/png');
-    maps.set(key, url);
-    return url;
-  }
-
-  // ---- the rim map: a thin band along the edge that says, pixel by pixel, how much reflection shows (B) and which way the edge faces (R, G).
-  const RIM_LIGHT = (() => {
-    const len = Math.hypot(RIM.light[0], RIM.light[1]) || 1;
-    return [RIM.light[0] / len, RIM.light[1] / len];
-  })();
-  const FLAT_RIM = new Uint32Array(1);
-  new Uint8Array(FLAT_RIM.buffer).set([128, 128, 0, 255]);
-  function rimSpec(w, h, lens) {
-    const side = Math.min(w, h);
-    const clamp = (v, [lo, hi]) => Math.min(hi, Math.max(lo, v));
-    const width = Math.round((clamp(side * RIM.widthShare, RIM.width) + (lens ? lensRim(lens).width : 0)) * 10) / 10;
-    const pull = Math.round(Math.min(clamp(side * RIM.pullShare, RIM.pull), side * 0.45) * 10) / 10;
-    return { width, pull };
-  }
-  function rimLight(nx, ny, lens) {
-    const d = nx * RIM_LIGHT[0] + ny * RIM_LIGHT[1];
-    const lit = RIM.hi * Math.pow(Math.max(d, 0), RIM.power);
-    const back = RIM.bounce * Math.pow(Math.max(-d, 0), RIM.power);
-    return Math.min(1, (lens ? lensRim(lens).floor : RIM.floor) + lit + back);
-  }
-  function rimMapUrl(w, h, r, width, lens) {
-    const key = `rim${w}x${h}r${Math.round(r)}w${width}${lens === 'panel' ? 'P' : lens ? 'L' : ''}`;
-    if (maps.has(key)) return maps.get(key);
-    trimMaps();
-    const mw = Math.max(1, w);
-    const mh = Math.max(1, h);
-    const { cv, ctx } = scratchCanvas(mw, mh);
-    const img = ctx.createImageData(mw, mh);
-    const px = img.data;
-    new Uint32Array(px.buffer).fill(FLAT_RIM[0]);
-    const hw = mw / 2;
-    const hh = mh / 2;
-    const reach = width + 0.5;
-    const side = Math.ceil(reach) + 1;
-    const cell = (x, y) => {
-      const cx = x + 0.5 - hw;
-      const cy = y + 0.5 - hh;
-      const qx = Math.abs(cx) - (hw - r);
-      const qy = Math.abs(cy) - (hh - r);
-      const outside = Math.hypot(Math.max(qx, 0), Math.max(qy, 0));
-      const depth = r - outside - Math.min(Math.max(qx, qy), 0);
-      if (depth >= reach) return;
-      let nx;
-      let ny; // outward normal: the way this bit of edge faces
-      if (qx > 0 && qy > 0) {
-        const len = Math.hypot(qx, qy);
-        nx = (Math.sign(cx) * qx) / len;
-        ny = (Math.sign(cy) * qy) / len;
-      } else if (qx > qy) {
-        nx = Math.sign(cx);
-        ny = 0;
-      } else {
-        nx = 0;
-        ny = Math.sign(cy);
-      }
-      const t = Math.min(1, Math.max(0, 1 - (Math.max(depth, 0) - 0.5) / width));
-      const fade = t * t * (3 - 2 * t);
-      const i = (y * mw + x) * 4;
-      px[i] = Math.round(127.5 - nx * 127.5);
-      px[i + 1] = Math.round(127.5 - ny * 127.5);
-      px[i + 2] = Math.round(255 * fade * rimLight(nx, ny, lens));
-    };
-    for (let y = 0; y < mh; y++) {
-      const qy = Math.abs(y + 0.5 - hh) - (hh - r);
-      if (qy >= -reach - 1 || side * 2 >= mw) {
-        for (let x = 0; x < mw; x++) cell(x, y);
-      } else {
-        for (let x = 0; x < side; x++) cell(x, y);
-        for (let x = mw - side; x < mw; x++) cell(x, y);
-      }
-    }
-    ctx.putImageData(img, 0, 0);
-    const url = cv.toDataURL('image/png');
-    maps.set(key, url);
-    return url;
-  }
-
-  // ---- one SVG filter per distinct (size, radius, settings); shared by surfaces that match, and dropped when none uses it
-  let defs = null;
-  const filters = new Map(); // key -> { id, node, refs }
-  let seq = 0;
-  function ensureDefs() {
-    if (defs && defs.isConnected) return;
-    const holder = document.createElement('div');
-    holder.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;width:0;height:0;pointer-events:none"><defs></defs></svg>';
-    const svg = holder.firstChild;
-    document.body.append(svg);
-    defs = svg.firstChild;
-    filters.clear();
-  }
-  const keep = (r, g, b) => `${r} 0 0 0 0  0 ${g} 0 0 0  0 0 ${b} 0 0  0 0 0 1 0`;
-  const smoothing = (blur) => (blur >= 4 ? 0 : Math.max(0.3, 0.75 / dpr())); // hides the one-pixel stairs of the shift
-  function rimBoost(lens) {
-    const { sat } = RIM;
-    const gain = lens ? lensRim(lens).gain : RIM.gain;
-    const lift = lens ? lensRim(lens).lift : RIM.lift;
-    const lum = [0.2126, 0.7152, 0.0722];
-    const rows = lum.map((_, row) => lum.map((l, col) => (l * (1 - sat) + (row === col ? sat : 0)) * gain));
-    const f = (v) => v.toFixed(4);
-    return rows.map((r3) => `${r3.map(f).join(' ')} 0 ${f(lift)}`).join('  ') + '  0 0 0 1 0';
-  }
-  function rimPass(w, h, r, base, bent, lens) {
-    const { width, pull } = rimSpec(w, h, lens);
-    const map = `<feImage href="${rimMapUrl(w, h, r, width, lens)}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="rm"/>`;
-    const fetch = bent ? '' : `<feDisplacementMap in="${base}" in2="rm" scale="${(pull * 2).toFixed(2)}" xChannelSelector="R" yChannelSelector="G" result="rr"/>`;
-    return (
-      map +
-      fetch +
-      `<feColorMatrix in="${bent ? 'o' : 'rr'}" type="matrix" values="${rimBoost(lens)}" result="rc"/>` +
-      '<feColorMatrix in="rm" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 1 0 0" result="ra"/>' +
-      '<feComposite in="rc" in2="ra" operator="in" result="rl"/>' +
-      `<feComposite in="rl" in2="${base}" operator="over" result="f"/>`
-    );
-  }
-  function makeFilter(id, w, h, r, bezel, blur, amount, ca, lens) {
-    const s = amount * 2; // feDisplacementMap moves a pixel by scale * (value - 0.5)
-    const src = blur > 0 ? 'b' : 'SourceGraphic';
-    const frost = blur > 0 ? `<feGaussianBlur in="SourceGraphic" stdDeviation="${blur}" edgeMode="duplicate" result="b"/>` : '';
-    const disp = (k, result) => `<feDisplacementMap in="${src}" in2="m" scale="${(s * k).toFixed(2)}" xChannelSelector="R" yChannelSelector="G" result="${result}"/>`;
-    let body;
-    let post = '';
-    if (s === 0) {
-      body = frost; // nothing to bend: just the frost
-    } else {
-      const soft = smoothing(blur);
-      const map = `<feImage href="${mapUrl(w, h, r, bezel)}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="m"/>`;
-      post = soft ? `<feGaussianBlur in="f" stdDeviation="${soft.toFixed(2)}" edgeMode="duplicate"/>` : '';
-      if (ca === 0) {
-        body = frost + map + disp(1, 'o'); // no colour fringe: one shift
-      } else {
-        // Red is shifted a little more and blue a little less. Green is the mean of both, so two shifts give three colours.
-        body =
-          frost + map + disp(1 + ca, 'dA') + disp(1 - ca, 'dB') +
-          `<feColorMatrix in="dA" type="matrix" values="${keep(1, 0.5, 0)}" result="cA"/>` +
-          `<feColorMatrix in="dB" type="matrix" values="${keep(0, 0.5, 1)}" result="cB"/>` +
-          '<feComposite in="cA" in2="cB" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="o"/>';
-      }
-    }
-    body += rimPass(w, h, r, s === 0 ? src : 'o', s !== 0, lens) + post;
-    const holder = document.createElement('div');
-    holder.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg"><filter id="${id}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">${body}</filter></svg>`;
-    return holder.firstChild.firstChild;
-  }
-  // How hard the rim pulls the picture (amount, px) and how far apart red and blue are pulled (ca), held to what fits the surface.
-  function rim(w, h, panel) {
-    const side = Math.min(w, h);
-    if (side < FLAT_BELOW) return { amount: 0, ca: 0 };
-    const gain = panel ? PANEL.amount : 1;
-    const amount = Math.round(Math.min(params.amount * gain, side * REACH) * 100) / 100;
-    let ca = (params.chroma / 100) * 0.6;
-    if (amount > 0) ca = Math.min(ca, (side * FRINGE) / (2 * amount));
-    if (panel) ca *= PANEL_FRINGE;
-    if (side < FRINGE_FROM) ca = 0;
-    ca = ca < 0.01 ? 0 : Math.round(ca * 1000) / 1000;
-    return { amount, ca };
-  }
-  function describe(w, h, radius, panel, lens) {
-    const r = Math.min(radius, w / 2, h / 2);
-    const bezel = Math.min(params.bezel * (panel ? PANEL.bezel : 1), Math.min(w, h) / 2);
-    const blur = Math.round((params.blur + panelFrost(panel)) * 100) / 100;
-    const { amount, ca } = rim(w, h, panel);
-    const kind = panel ? 'panel' : lens;
-    const key = `${w}x${h}r${Math.round(r)}b${bezel}|${blur}|${amount}|${ca}|${lens ? 'L' : ''}${panel ? 'P' : ''}|${dpr()}`;
-    return { r, bezel, blur, amount, ca, kind, key };
-  }
-  function ensure(w, h, d) {
-    let f = filters.get(d.key);
-    if (!f) {
-      const id = `ag-${++seq}`;
-      const node = makeFilter(id, w, h, d.r, d.bezel, d.blur, d.amount, d.ca, d.kind);
-      defs.append(node);
-      f = { id, node, refs: 0, key: d.key };
-      filters.set(d.key, f);
-    }
-    return f;
-  }
-  function drop(el) {
-    const f = el._agKey && filters.get(el._agKey);
-    el._agKey = null;
-    if (f && --f.refs <= 0) {
-      f.node.remove();
-      filters.delete(f.key);
-    }
-  }
-  function acquire(el, w, h, radius, panel, lens) {
-    ensureDefs();
-    const d = describe(w, h, radius, panel, lens);
-    if (el._agKey === d.key && filters.has(d.key)) return filters.get(d.key).id;
-    const f = ensure(w, h, d);
-    f.refs++;
-    drop(el); // let go of the old one only after the new one exists, so the surface is never without glass
-    el._agKey = d.key;
-    return f.id;
-  }
-  function paint(el, w, h, opts) {
-    if (isLight()) return;
-    try {
-      const radius = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
-      el.style.setProperty('--ag-filter', `url(#${acquire(el, w, h, radius, !!opts.panel, !!opts.lens)})`);
-      root.classList.add('ag-refract'); // the edge now comes from the filter's reflection, not from the painted one
-    } catch (e) {
-      el.style.removeProperty('--ag-filter'); // anything wrong: this surface keeps Normal glass
-    }
-  }
-
-  // ---- surfaces: measured when they appear and whenever their size changes. A change after the first paint waits for the size to settle
-  // (a window being dragged would otherwise draw a new map on every frame).
-  const live = new Map(); // el -> options
-  const dirty = new Set();
-  const timers = new Map();
-  let raf = 0;
-  // Light glass: a surface takes the one blur on <html>, except a panel, which carries a little more frost on its own (as in the app).
-  function markLight(el, o) {
-    drop(el);
-    if (o.panel && type !== 'normal') el.style.setProperty('--ag-filter', `blur(${Math.round((params.blur + panelFrost(true)) * 100) / 100}px)`);
-    else el.style.removeProperty('--ag-filter');
-  }
-  function flush() {
-    raf = 0;
-    const batch = [];
-    for (const el of dirty) {
-      const o = live.get(el);
-      if (!o || !el.isConnected) continue;
-      if (isLight()) {
-        markLight(el, o);
-        continue;
-      }
-      const w = o.size ? o.size.w : el.offsetWidth;
-      const h = o.size ? o.size.h : el.offsetHeight;
-      if (w && h) batch.push([el, w, h, o]); // hidden for now: the observer fires again when it is shown
-    }
-    dirty.clear();
-    for (const [el, w, h, o] of batch) paint(el, w, h, o);
-  }
-  function queue(el) {
-    clearTimeout(timers.get(el));
-    const go = () => {
-      dirty.add(el);
-      if (!raf) raf = requestAnimationFrame(flush);
-    };
-    if (el._agKey) timers.set(el, setTimeout(go, 110));
-    else go();
-  }
-  const ro = new ResizeObserver((entries) => entries.forEach((e) => live.has(e.target) && queue(e.target)));
-  api.surface = (el, opts) => {
-    if (!el || live.has(el)) return;
-    live.set(el, opts || {});
-    ro.observe(el); // reports the size straight away, which paints it
-  };
-  // A surface whose size is not its own right now (the sliding highlight is animating its width): paint for the size it is going to.
-  api.fit = (el, w, h, opts) => {
-    if (!el || !w || !h) return;
-    const o = Object.assign({}, opts || {}, { size: { w: Math.round(w), h: Math.round(h) } });
-    live.set(el, o); // the size is kept even in light glass, so switching to Realistic paints the right one
-    if (isLight()) markLight(el, o);
-    else paint(el, o.size.w, o.size.h, o); // acquire() caches by size, so the five sizes of the nav are built once
-  };
-
-  // ---- the settings. A change repaints every surface once per frame; each surface's filter key holds the settings, so a surface gets
-  // the new filter first and lets go of the old one after (it is never without glass).
-  function applyMode() {
-    if (isLight()) {
-      root.style.setProperty('--ag-filter', `blur(${lightBlur()}px)`);
-      root.classList.remove('ag-refract'); // the edge is the painted one again
-    } else root.style.removeProperty('--ag-filter'); // each bending surface carries its own filter
-  }
-  function repaintAll() {
-    applyMode();
-    live.forEach((o, el) => {
-      if (isLight()) return markLight(el, o);
-      const w = o.size ? o.size.w : el.offsetWidth;
-      const h = o.size ? o.size.h : el.offsetHeight;
-      if (w && h && el.isConnected) paint(el, w, h, o);
-    });
-  }
-  let again = 0;
-  const listeners = [];
-  function changed() {
-    try {
-      if (TUNING) localStorage.setItem(STORE, JSON.stringify({ type, ...params }));
-    } catch (e) {}
-    if (!again)
-      again = requestAnimationFrame(() => {
-        again = 0;
-        repaintAll();
-      });
-    const now = api.get();
-    listeners.forEach((fn) => fn(now));
-  }
-  api.canBend = canBend;
-  api.tuning = TUNING;
-  api.limits = LIMITS;
-  api.get = () => ({ type, ...params, preset: presetOf(), light: isLight(), canBend });
-  api.set = (patch) => {
-    Object.assign(params, clean({ ...params, ...patch }));
-    changed();
-  };
-  api.preset = (name) => {
-    if (!PRESETS[name]) return;
-    Object.assign(params, PRESETS[name]);
-    changed();
-  };
-  api.setType = (t) => {
-    if (t !== 'normal' && !(t === 'realistic' && canBend)) return;
-    type = t;
-    changed();
-  };
-  api.reset = () => {
-    Object.assign(params, DEFAULTS);
-    type = DEFAULT_TYPE;
-    changed();
-  };
-  api.onChange = (fn) => listeners.push(fn);
-  applyMode();
-  window.addEventListener('resize', () => live.forEach((o, el) => !o.size && queue(el)), { passive: true });
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => live.forEach((o, el) => !o.size && queue(el)));
-  const start = () => {
-    api.surface(document.querySelector('header'), { panel: true });
-    api.surface(document.querySelector('header .btn.p'), {});
-  };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
-  else start();
-})();
-</script>
-<script>
-/* Liquid glass settings panel (temporary): drives window.AulaGlass, the engine above. */
-(() => {
-  const G = window.AulaGlass;
-  const $ = (id) => document.getElementById(id);
-  const btn = $('gsBtn'), panel = $('gsPanel');
-  if (!G || !btn || !panel || !G.tuning) return; // hidden unless the page is opened as index.html?glass
-  btn.hidden = false;
-  const types = [].slice.call(panel.querySelectorAll('[data-type]'));
-  const presets = [].slice.call(panel.querySelectorAll('[data-preset]'));
-  const ranges = [].slice.call(panel.querySelectorAll('input[data-k]'));
-  const real = [].slice.call(panel.querySelectorAll('[data-real]'));
-  const UNIT = { blur: ' px', bezel: ' px', amount: ' px', chroma: ' %' };
-  const HINT = {
-    normal: 'Soft blurred glass with a light edge. Light on the computer.',
-    realistic: 'Thick glass that also bends the picture at its edge, with a colour fringe.',
-  };
-  const open = (v) => {
-    panel.hidden = !v;
-    btn.setAttribute('aria-expanded', String(v));
-  };
-  const sync = (st) => {
-    types.forEach((b) => {
-      b.setAttribute('aria-checked', String(b.dataset.type === st.type));
-      if (b.dataset.type === 'realistic') b.disabled = !st.canBend;
-    });
-    presets.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.preset === st.preset)));
-    ranges.forEach((r) => {
-      const k = r.dataset.k;
-      if (document.activeElement !== r || +r.value !== st[k]) r.value = st[k];
-      $('gs' + k.charAt(0).toUpperCase() + k.slice(1) + 'V').textContent = st[k] + UNIT[k];
-    });
-    real.forEach((el) => (el.hidden = st.type === 'normal')); // Normal glass has nothing that bends: Blur is its whole look
-    $('gsHint').textContent = st.canBend ? HINT[st.type] : HINT.normal + ' Realistic needs Chrome, Edge or another Chromium browser.';
-  };
-  btn.addEventListener('click', () => open(panel.hidden));
-  $('gsX').addEventListener('click', () => {
-    open(false);
-    btn.focus();
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !panel.hidden && !document.querySelector('dialog[open]')) {
-      open(false);
-      btn.focus();
-    }
-  });
-  types.forEach((b) => b.addEventListener('click', () => G.setType(b.dataset.type)));
-  presets.forEach((b) => b.addEventListener('click', () => G.preset(b.dataset.preset)));
-  ranges.forEach((r) =>
-    r.addEventListener('input', () => {
-      const o = {};
-      o[r.dataset.k] = +r.value;
-      G.set(o);
-    })
-  );
-  $('gsReset').addEventListener('click', () => G.reset());
-  $('gsCopy').addEventListener('click', async () => {
-    const st = G.get();
-    const text = `const params = { blur: ${st.blur}, bezel: ${st.bezel}, amount: ${st.amount}, chroma: ${st.chroma} }; // glass type: ${st.type}`;
-    const b = $('gsCopy'), t = b.textContent;
-    try {
-      await navigator.clipboard.writeText(text);
-      b.textContent = 'Copied';
-    } catch (e) {
-      window.prompt('Copy these values:', text);
-    }
-    setTimeout(() => (b.textContent = t), 1600);
-  });
-  G.onChange(sync);
-  sync(G.get());
-})();
-</script>
 <script>
 (function(){
 var $=function(s){return[].slice.call(document.querySelectorAll(s))};
@@ -897,14 +252,32 @@ function wire(){
   var n=newest()||list[0];if(!n)return;
   var f=function(re){return n.assets.filter(function(a){return re.test(a.n)})[0]},o=os(),
       a=o==='win'?f(/Setup\.exe$/i):o==='deb'?(f(/\.deb$/i)||f(/\.AppImage$/i)):o==='lin'?f(/\.AppImage$/i):null;
-  $('[data-dl]').forEach(function(b){if(a){b.href=a.u;b.setAttribute('download','');b.textContent='Download for '+(o==='win'?'Windows':'Linux')}else b.href='#download'});
-  var s=document.querySelector('.hero .small');
-  if(s)s.textContent='Version '+ver(n.tag)+(n.pre?' (pre-release)':'')+(a?' · '+size(a.s):'')+' · Windows 10 and 11, and 64-bit Linux';
+  $('[data-dl]').forEach(function(b){if(a){b.href=a.u;b.setAttribute('download','');b.textContent='Download for '+(o==='win'?'Windows':'Linux')}else b.href='#downloads'});
+  $('.hero .small').forEach(function(s){s.textContent='Version '+ver(n.tag)+(n.pre?' (pre-release)':'')+(a?' · '+size(a.s):'')+' · Windows 10 and 11, and 64-bit Linux'});
   $('a[data-asset]').forEach(function(l){var m=n.assets.filter(function(x){return x.n===l.dataset.asset})[0];if(m){l.href=m.u;l.setAttribute('download','')}})}
 
 fb.forEach(function(b){b.onclick=function(){stable=b.dataset.f==='stable';fb.forEach(function(x){x.setAttribute('aria-pressed',x===b)});if(list.length)paint()}});
-load().then(function(d){list=d;try{wire()}catch(e){}paint()}).catch(function(){
-  box.innerHTML='<p class="note">Couldn’t load the version list right now. The <a href="'+PAGE+'">Releases page</a> has every download.</p>'});
+load().then(function(d){list=d;try{wire()}catch(e){}if(box)paint()}).catch(function(){
+  if(box)box.innerHTML='<p class="note">Couldn’t load the version list right now. The <a href="'+PAGE+'">Releases page</a> has every download.</p>'});
+})();
+</script>
+<script>
+/* Home and Download are two views of this one page, chosen by the address (#downloads). Nothing opens in a new tab, and Back returns to where you were. */
+(function(){
+var home=document.getElementById('top'),dl=document.getElementById('downloadsView'),nb=document.getElementById('navBtn'),
+    title=document.title,y=0,pushed=false;
+if('scrollRestoration' in history)history.scrollRestoration='manual';
+function route(){
+  var on=location.hash==='#downloads',was=!dl.hidden;
+  nb.style.display=on?'none':'';
+  if(on&&!was){y=window.scrollY;home.hidden=true;dl.hidden=false;document.title='Download Aula Control';window.scrollTo({top:0,behavior:'instant'})}
+  else if(!on){
+    dl.hidden=true;home.hidden=false;document.title=title;
+    var el=location.hash.length>1&&document.getElementById(location.hash.slice(1));
+    if(el)el.scrollIntoView();else if(was)window.scrollTo({top:y,behavior:'instant'})}}
+window.addEventListener('hashchange',function(){var before=!dl.hidden;route();if(!before&&!dl.hidden)pushed=true});
+document.querySelector('.brand').addEventListener('click',function(e){if(dl.hidden)return;e.preventDefault();if(pushed){pushed=false;history.back()}else location.hash='top'});
+route();
 })();
 </script>
 </body>
