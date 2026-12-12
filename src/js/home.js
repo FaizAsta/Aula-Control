@@ -235,7 +235,7 @@
       xh.dataset.lock = lock ? '1' : '';
     }
     if (inApp) {
-      drawLocal(hueNow);
+      // the key grid is hidden inside the app (home.css), so nothing is drawn on it any more
     } else {
       home.style.setProperty('--hue', hueNow.toFixed(0));
       drawAll(now, hueNow);

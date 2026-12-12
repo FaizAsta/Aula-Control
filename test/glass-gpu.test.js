@@ -92,7 +92,7 @@ test('glass.js: surfaces that bend HTML stay on SVG filters', () => {
   const js = src('js', 'glass.js');
   const m = js.match(/const GPU_NOT = '([^']+)'/);
   assert.ok(m, 'GPU_NOT is declared');
-  for (const sel of ['.toast', '.sel-pop', '.range-lens', '.tab-ind', '.ag-scroll-thumb']) assert.ok(m[1].includes(sel), sel);
+  for (const sel of ['.toast', '.sel-pop', '.tab-ind', '.ag-scroll-thumb']) assert.ok(m[1].includes(sel), sel);
   assert.ok(/if \(gpuTakes\(el\)\) return paintGpu\(/.test(js), 'paint() hands a surface to the GPU first');
 });
 

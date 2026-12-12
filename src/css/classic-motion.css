@@ -183,9 +183,6 @@ html:not(.glass) {
   /* ------------------------------------------------------------------------------- 8. switch and slider
      The thumb of a switch moves on the bouncy spring and stretches on the snappy one while it is held; the thumb of a slider
      swells and settles on the snappy spring. */
-  :root:not(.glass) .switch i {
-    transition: transform var(--cm-t-bouncy) var(--cm-spring-bouncy), width var(--cm-t-snappy) var(--cm-spring-snappy), background 0.2s;
-  }
   :root:not(.glass) .range::-webkit-slider-thumb {
     transition: transform var(--cm-t-snappy) var(--cm-spring-snappy), box-shadow 0.2s;
   }

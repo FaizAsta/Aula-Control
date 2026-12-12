@@ -121,9 +121,11 @@
       case: { top: '#232428', bottom: '#0e0f11', edge: 'rgba(255,255,255,0.12)', shine: 'rgba(255,255,255,0.04)' },
       plate: { fill: '#0a0a0c', edge: 'rgba(255,255,255,0.08)' },
       slot: '#040405',
-      // `keepFace`: the lighting never changes the colour of a cap (face, print). The light under and round the keys is the F75's own
-      // (same places and strengths, preview.js): no `skirtLight` here.
-      cap: { face: ['#9b9b9e', '#767679'], body: ['#78787b', '#4d4d50'], legend: '#1b1c1f', lit: 0, keepFace: true },
+      // `keepFace`: the lighting never changes the colour of a cap (face, print).
+      // `skirtLight`: the Max's caps are light grey, which hides the light that shows under a dark F75 cap (only a hair-thin rim was left, so
+      // an effect that lights a few keys at a time read as one still glow). The light is also drawn on the cap walls and in the gaps, as on the F75 HE.
+      // `glow`: how strong that is drawn (1 = full).
+      cap: { face: ['#9b9b9e', '#767679'], body: ['#78787b', '#4d4d50'], legend: '#1b1c1f', lit: 0, keepFace: true, skirtLight: true, glow: 0.6 },
       accents: {
         // every cap is graded: its row decides its shade (g1 the top row ... g6 the bottom row); the print is dark on the light caps and light on the dark ones
         g1: {

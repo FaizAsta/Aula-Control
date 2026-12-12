@@ -97,66 +97,6 @@ test('glass.css: the sliding highlight of a segmented switcher keeps the origina
   assert.ok(/background:\s*rgb\(var\(--glow\) \/ 0\.2\)/.test(base[1]) && /box-shadow:\s*inset 0 0 0 1px rgb\(var\(--glow-ink\) \/ 0\.6\)/.test(base[1]), 'the original wash and coloured outline');
 });
 
-test('glass.css and glass.js: the slider thumb is a glass lens that swells while held', () => {
-  const css = src('css', 'glass.css').replace(/\/\*[\s\S]*?\*\//g, '');
-  const js = src('js', 'glass.js');
-  assert.ok(/html\.glass \.range-lens\s*\{/.test(css));
-  assert.ok(/html\.glass \.range-lens\.held\s*\{\s*scale:\s*1/.test(css), 'the held lens must grow to full size');
-  assert.ok(/html\.glass \.range::-webkit-slider-thumb/.test(css), 'the native thumb must be hidden, not removed');
-  assert.ok(js.includes("'input.range'") && js.includes("classList.toggle('held'"));
-  assert.ok(js.includes('unmountRanges()'), 'switching back to Classic must remove the lenses');
-});
-
-test('glass.css and glass.js: the slider lens and the filled bar glide with the pointer instead of jumping from step to step', () => {
-  const strip = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '');
-  const css = strip(src('css', 'glass.css'));
-  const motion = strip(src('css', 'glass-motion.css'));
-  const js = src('js', 'glass.js');
-  // the bar is filled up to where the lens is drawn (--vf), and falls back to the value's own position (--pf)
-  assert.ok(/::-webkit-slider-runnable-track\s*\{[^}]*\*\s*var\(--vf,\s*var\(--pf\)\)/.test(css), 'the glass track fills up to --vf');
-  // js/glass.js moves the lens every frame: a CSS transition on translate would only make it chase its own tail
-  for (const [name, text] of [['glass.css', css], ['glass-motion.css', motion]]) {
-    for (const m of text.matchAll(/html\.glass \.range-lens\s*\{([^}]*)\}/g)) {
-      const t = m[1].match(/transition:\s*([^;]*);/);
-      assert.ok(!t || !/\btranslate\b/.test(t[1]), `${name}: the lens must not have a transition on translate`);
-    }
-  }
-  const mount = js.slice(js.indexOf('function mountRange'), js.indexOf('function unmountRanges'));
-  assert.ok(/rng\.style\.setProperty\('--vf'/.test(mount) && /lens\.style\.setProperty\('--lx'/.test(mount), 'the lens and the bar are drawn from the same position');
-  // held: the drawn position is the pointer's, not the value's
-  assert.ok(/cont = contFrom\(e\.clientX\)/.test(mount), 'while held the lens follows the pointer');
-  // let go, a key, the wheel or the page changing the value: glide to the step
-  assert.ok(/const goal = cont != null \? cont : target/.test(mount) && /Math\.exp\(-dt/.test(mount), 'it eases to the step by elapsed time');
-  const letGo = mount.slice(mount.indexOf('const letGo'), mount.indexOf('const onDown'));
-  assert.ok(/cont = null/.test(letGo) && /place\(\)/.test(letGo), 'letting go hands the lens back to the value');
-  // painting writes --vf on the slider's own style: the style watcher must not take that for a change of the value
-  assert.ok(/const sigOf = /.test(mount) && /sigOf\(\) !== sig/.test(mount), 'the style watcher ignores its own --vf writes');
-  assert.ok(/prefers-reduced-motion: reduce/.test(mount), 'reduced motion: no glide');
-  // switching back to Classic leaves nothing behind
-  assert.ok(/removeProperty\('--vf'\)/.test(mount) && /cancelAnimationFrame\(glide\)/.test(mount));
-});
-
-test('glass.js: the slider lens and the end of the filled bar sit on the screen pixel grid, and the stretch follows the drawn motion', () => {
-  const js = src('js', 'glass.js');
-  const mount = js.slice(js.indexOf('function mountRange'), js.indexOf('function unmountRanges'));
-  // the refraction filter picks whole pixels: a lens between two pixels, or a bar ending on another pixel than the lens, makes it crawl
-  assert.ok(/const pxRatio = \(\) => Math\.max\(1, window\.devicePixelRatio \|\| 1\)/.test(js), 'the grid is the real pixel ratio (1.25 and 1.5 included), not the clamped one used for the smoothing blur');
-  const paint = mount.slice(mount.indexOf('const paint ='), mount.indexOf('const stepGlide'));
-  assert.ok(/Math\.round\(geo\.span \* vis \* d\) \/ d/.test(paint), 'the drawn place is rounded to a screen pixel');
-  assert.ok(/--lx[\s\S]*\bat\b/.test(paint) && /--vf[\s\S]*\bat\b/.test(paint), 'the lens and the bar are written from the same snapped number');
-  assert.ok(/if \(at === drawn\) return/.test(paint), 'nothing is written (no repaint, no new filter pass) while the snapped place has not changed');
-  assert.ok(/drawn = NaN/.test(mount), 'a new measurement writes the place again');
-  assert.ok(/snap: Math\.round\(mid \* d\) \/ d - mid/.test(mount), 'the middle of the thumb is moved onto the grid on the screen, not only inside the slider');
-  // the glide itself is not rounded: only what is drawn is
-  assert.ok(/vis \+= \(goal - vis\)/.test(mount) && !/vis = Math\.round/.test(mount));
-  // the drop stretches with the motion that is drawn (smooth), not with raw pointer steps (a mouse reports unevenly)
-  const onMove = mount.slice(mount.indexOf('const onMove'), mount.indexOf('const letGo'));
-  assert.ok(!/kick\s*=/.test(onMove), 'the pointer event no longer sets the stretch');
-  const step = mount.slice(mount.indexOf('const stepGlide'), mount.indexOf('const go ='));
-  assert.ok(/kick = Math\.max\(-60, Math\.min\(60, px\)\)/.test(step) && /\(vis - before\) \* geo\.span/.test(step), 'the stretch is fed from how far the lens was drawn to move');
-  assert.ok(/if \(lv !== lastLv\)/.test(mount), '--lv is only written when it changed');
-});
-
 // ---- Liquid glass on panels, cards and pills ------------------------------------------------------------------------
 
 const surfaces = () => {
@@ -331,25 +271,31 @@ test('glass.css: the scroll bar thumb is glass (with the picture bending behind 
   assert.ok(/\.panels\s*\{[^}]*scrollbar-width:\s*thin/.test(src('css', 'app.css')));
 });
 
-test('update progress bar: Classic keeps its flat fill, Liquid glass gets a glass fill that follows --pf, and no knob (it is not a slider)', () => {
+test('update progress bar: Classic keeps its flat fill, Liquid glass gets the thin flat iOS Settings bar that follows --pf, and no knob (it is not a slider)', () => {
   const html = src('index.html');
   assert.ok(/<div class="upd-bar" id="updBar"[^>]*><i id="updFill"><\/i><\/div>/.test(html), 'the bar holds only its fill');
+  assert.ok(/<div class="upd-bar" id="updBar"[^>]*role="progressbar"/.test(html), 'the bar is a progressbar for screen readers');
+  assert.ok(/id="updLbl"[\s\S]*id="updPct"[\s\S]*id="updBar"/.test(html), 'the label and the percentage sit above the bar, like the row in iOS Settings');
   const upd = src('css', 'update.css').replace(/\/\*[\s\S]*?\*\//g, '');
   assert.ok(/\.upd-bar i\s*\{[^}]*scaleX\(0\)/.test(upd), 'Classic keeps its scaleX fill');
+  assert.ok(/\.upd-top\s*\{\s*display:\s*none/.test(upd), 'Classic does not show the label row');
   const js = src('js', 'update.js');
   assert.ok(js.includes("$('#updFill').style.transform = `scaleX(${f})`"), 'Classic is still driven by scaleX');
   assert.ok(js.includes("$('#updBar').style.setProperty('--pf', String(f))"), 'the glass bar is driven by --pf');
+  assert.ok(js.includes('label: `Version ${info.version}`') && js.includes("note: 'Installing…'"), 'the row names the version, and the install says so');
   const css = src('css', 'glass.css').replace(/\/\*[\s\S]*?\*\//g, '');
-  assert.ok(/html\.glass \.upd-bar i\s*\{[^}]*transform:\s*none\s*!important/.test(css), 'the inline scaleX must not squash the glass fill');
+  assert.ok(/html\.glass \.upd-bar i\s*\{[^}]*transform:\s*none\s*!important/.test(css), 'the inline scaleX must not squash the fill');
   assert.ok(/html\.glass \.upd-bar i\s*\{[^}]*width:\s*calc\(100% \* var\(--pf/.test(css), 'the fill width follows --pf');
-  assert.ok(/html\.glass \.upd-bar i\s*\{[^}]*rgb\(var\(--ctl\)/.test(css), 'the fill uses the controls\' fixed colour, like the slider');
-  assert.ok(/html\.glass \.upd-bar i::after\s*\{/.test(css), 'the fill has its streak of light');
-  assert.ok(/html\.glass\[data-theme="light"\] \.upd-bar i\s*\{[^}]*--ctl-ink/.test(css), 'the light theme deepens the fill so it reads on a light card');
-  // a knob at the head of the bar made it look like a slider; the tube stays the glass surface
+  assert.ok(/html\.glass \.upd-bar\s*\{[^}]*height:\s*5px/.test(css), 'a thin bar, as in iOS Settings');
+  assert.ok(/html\.glass \.upd-bar i\s*\{[^}]*var\(--ios-blue\)/.test(css), 'the fill is the iOS system blue');
+  assert.ok(/html\.glass\[data-theme="light"\]\s*\{[^}]*--ios-blue:\s*#007aff/.test(css) && /html\.glass\s*\{[^}]*--ios-blue:\s*#0a84ff/.test(css), 'iOS blue, light and dark appearance');
+  assert.ok(!/html\.glass \.upd-bar i::after\s*\{[^}]*linear-gradient\(to bottom/.test(css), 'no glossy streak along the top any more');
+  // a knob at the head of the bar made it look like a slider; the bar stays a plain flat capsule
   for (const [name, text] of [['index.html', html], ['update.css', upd], ['glass.css', css], ['glass.js', src('js', 'glass.js')]]) {
     assert.ok(!/upd-lens/.test(text), `${name}: the progress bar has no lens or knob`);
   }
-  assert.ok(src('js', 'glass.js').match(/const TARGETS = \[[\s\S]*?\.upd-bar/), 'the tube is a glass surface');
+  // flat means it is not a glass surface: no refraction, blur or rim on a 5 px bar
+  assert.ok(!/const TARGETS = \[[\s\S]*?\];/.exec(src('js', 'glass.js'))[0].includes('.upd-bar'), 'the bar is not a glass surface');
 });
 
 // ---- Small surfaces: frost only. No bending and no red/blue split (the blue line on pills, chips, knobs and scroll thumbs) ----
@@ -415,7 +361,7 @@ test('glass.js: the reflection reaches a few pixels in, and a surface too small 
 test('glass.js: every filter ends with the reflection: the bent picture at the rim, or on a small surface the frosted picture fetched from inside', () => {
   const js = src('js', 'glass.js');
   const fn = js.slice(js.indexOf('function makeFilter'), js.indexOf('// Gives `el` the filter'));
-  assert.ok(/body \+= rimPass\(w, h, r, s === 0 \? src : 'o', s !== 0, lens\)/.test(fn), 'the reflection is added to every filter, bent or not');
+  assert.ok(/body \+= rimPass\(w, h, r, s === 0 \? src : 'o', s !== 0, lens, g2\)/.test(fn), 'the reflection is added to every filter, bent or not');
   const pass = js.slice(js.indexOf('function rimPass'), js.indexOf('function makeFilter'));
   assert.ok(/in="\$\{bent \? 'o' : 'rr'\}"/.test(pass), 'a surface that bends reflects the bent picture; a small one the picture fetched again');
   assert.ok(/in="\$\{base\}" in2="rm"/.test(pass), 'the small surface fetches from inside along the direction of each edge');
@@ -444,7 +390,7 @@ test('glass.css: nothing paints a fixed white outline on a glass surface any mor
     assert.ok(!/inset\s+0\s+0\s+0\s+[12](?:\.5)?px\s+(?:#fff|rgb\(255 255 255 \/ 0\.[3-9])/.test(r.body), `${r.sel}: a painted white ring`);
   }
   // the surfaces use the shared hairline and their shadow, so they all stay in step
-  for (const sel of ['html.glass .ag', 'html.glass .ag-panel::after', 'html.glass .range-lens.ag', 'html.glass .ag-scroll-thumb.ag']) {
+  for (const sel of ['html.glass .ag', 'html.glass .ag-panel::after', 'html.glass .ag-scroll-thumb.ag']) {
     const r = rules.find((x) => x.sel === sel);
     assert.ok(r && /var\(--ag-rim\)/.test(r.body), `${sel} does not use --ag-rim`);
   }
@@ -452,31 +398,16 @@ test('glass.css: nothing paints a fixed white outline on a glass surface any mor
   assert.ok(/prefers-reduced-transparency[\s\S]*html\.glass \.ag, html\.glass \.ag-panel::after \{ box-shadow: inset 0 0 0 1px/.test(css), 'reduced transparency keeps an edge');
 });
 
-test('glass.js: the slider thumb and the sliding tab highlight, which are held and dragged, reflect more than a plain control', () => {
+test('glass.js: the sliding tab highlight, which is held and dragged, reflects more than a plain control (the sliders are js/lg-slider.js now)', () => {
   const js = src('js', 'glass.js');
   const m = js.match(/const LENSES = '([^']+)';/);
-  assert.ok(m && m[1].includes('.range-lens') && m[1].includes('.tab-ind'), 'the two lenses are listed');
+  assert.ok(m && m[1].includes('.tab-ind') && !m[1].includes('.range-lens'), 'the tab highlight is a lens, the slider no longer wears one from here');
   assert.ok(js.includes('!panel && el.matches(LENSES)'), 'only leaves can be lenses, and the filter is told');
   assert.ok(/\$\{lens \? 'L' : ''\}/.test(js.slice(js.indexOf('function describe'), js.indexOf('function drop'))), 'a lens never shares a filter with a plain control of the same size');
   const { G } = loadGlass({ style: 'glass' });
   assert.ok(G.rimSpec(66, 44, true).width > G.rimSpec(66, 44, false).width, 'a lens gets a deeper band');
   assert.ok(G.rimLight(0, 1, true) > G.rimLight(0, 1, false), 'and a stronger one, on every edge');
   assert.ok(G.rimLight(0.6, 0.8, true) <= 1);
-});
-
-test('the slider lens is a clear drop: it bends harder than a button but never pulls from outside itself, and only ever stretches', () => {
-  const { G } = loadGlass({ style: 'glass' });
-  const plain = G.rim(66, 44, false);
-  const lens = G.rim(66, 44, false, true);
-  assert.ok(lens.amount > plain.amount, 'the track runs through the middle of the lens, so the rim has to pull further than a button does');
-  assert.ok(lens.amount <= 44 * 0.5 + 0.01, 'a pull longer than the half-height would fetch from outside the lens, which comes back empty');
-  assert.equal(G.rim(30, 22, false, true).amount, 0, 'a lens too small to bend anything is only frosted');
-  // the held lens is a scale and nothing else: a rotation or skew makes the backdrop filter clip and jump
-  const css = src('css', 'glass.css').replace(/\/\*[\s\S]*?\*\//g, '');
-  const held = css.match(/html\.glass \.range-lens\.held\s*\{([^}]*)\}/);
-  assert.ok(held && /scale:\s*1/.test(held[1]) && !/rotate|skew/.test(held[1]), 'the held lens may only scale');
-  // nothing is painted over the real track inside it any more (the old white magnified bar and the glow)
-  assert.ok(!/range-lens i/.test(css) && !src('js', 'glass.js').includes("innerHTML = '<i></i>'"), 'the lens must show the real track, not a drawn bar');
 });
 
 test('glass.js: a repaint measures every surface before it changes any, so the page is recalculated once and not once per surface', () => {
@@ -514,13 +445,6 @@ test('glass.js: a page is not slow the first time: the sizes of surfaces are rem
   assert.ok(/ensure\(w, h, describe\(/.test(warm), 'it builds the filter (and with it the maps) for the settings a surface would be given, the same way acquire does');
   assert.ok(/timeRemaining\(\)/.test(warm) && /idle\(step\)/.test(warm), 'in idle time, a few at a time');
   assert.ok(!/maps\.clear\(\)/.test(js.slice(js.indexOf('function mapUrl'), js.indexOf('// ---- one SVG filter'))), 'a full cache drops its oldest map, not all of them');
-});
-
-test('glass.js: sliders shown together are all measured before any is changed', () => {
-  const js = src('js', 'glass.js');
-  const ro = js.slice(js.indexOf('const roRange'), js.indexOf('function mountRange'));
-  assert.ok(ro.indexOf('rec.measure()') > 0 && ro.indexOf('rec.apply(') > ro.indexOf('rec.measure()'));
-  assert.ok(!/rec\.place\(\)/.test(ro), 'one lens at a time made each write force the next measurement to lay the page out again');
 });
 
 test('glass.js: filters made ahead of time are swept when the settings change, so they never pile up', () => {
@@ -673,41 +597,4 @@ test('glass.css: the keyboard stage has no lighting glow in Liquid glass, and Cl
   const app = src('css', 'app.css').replace(/\/\*[\s\S]*?\*\//g, '');
   assert.ok(/\.stage \{[^}]*radial-gradient\(52% 56% at 50% 56%, rgb\(var\(--glow\)/.test(app));
   assert.ok(/\.stage::before \{[^}]*radial-gradient\(40% 45% at 35% 45%/.test(app));
-});
-
-test('glass.css: the slider lens has the soft liquid glass shadow, a faint halo all the way round that grows when it is held', () => {
-  const css = src('css', 'glass.css').replace(/\/\*[\s\S]*?\*\//g, '');
-  for (const theme of ['html.glass .range-lens', 'html.glass[data-theme="light"] .range-lens']) {
-    const m = [...css.matchAll(new RegExp(theme.replace(/[.[\]"=]/g, '\\$&') + '\\s*\\{([^}]*)\\}', 'g'))].find((x) => x[1].includes('--lens-shade'));
-    assert.ok(m, `${theme}: no shadow variables`);
-    const rest = m[1].match(/--lens-shade:\s*([^;]*);/);
-    const held = m[1].match(/--lens-shade-held:\s*([^;]*);/);
-    assert.ok(rest && held, `${theme}: both shadows are set`);
-    // each layer: x y blur spread colour. A negative spread hides the shadow under the lens (the old hard drop): the halo must show round it
-    const layers = (s) => s.split(/,\s*(?=0 )/).map((l) => l.match(/^(-?[\d.]+)(?:px)? (-?[\d.]+)(?:px)? ([\d.]+)px(?: (-?[\d.]+)px)?/)).map((x) => ({ y: +x[2], blur: +x[3], spread: +(x[4] || 0) }));
-    const r = layers(rest[1]);
-    const h = layers(held[1]);
-    assert.equal(r.length, 2, `${theme}: a contact shade and a halo`);
-    for (const l of [...r, ...h]) assert.ok(l.spread >= 0, `${theme}: no layer may tuck under the lens`);
-    assert.ok(h[1].blur > r[1].blur && h[1].y > r[1].y, `${theme}: held, the lens lifts and its halo grows softer and wider`);
-  }
-  assert.ok(/html\.glass \.range-lens\.ag\s*\{[^}]*box-shadow:\s*var\(--ag-rim\),\s*var\(--lens-shade\)/.test(css), 'the resting lens wears it');
-  assert.ok(/html\.glass \.range-lens\.ag\.held\s*\{[^}]*box-shadow:\s*var\(--ag-rim\),\s*var\(--lens-shade-held\)/.test(css), 'the held lens wears it');
-});
-
-test('glass.css: the slider fill ends in a round cap (like iOS), not a straight cut, and still follows --vf / --pf', () => {
-  const css = src('css', 'glass.css').replace(/\/\*[\s\S]*?\*\//g, '');
-  const rule = css.match(/html\.glass \.range::-webkit-slider-runnable-track\s*\{([^}]*(?:\([^)]*\)[^}]*)*)\}/);
-  assert.ok(rule, 'the glass slider track rule exists');
-  const body = rule[1];
-  // the end of the fill: under the middle of the thumb, drawn up to --vf (the lens), falling back to --pf (the value)
-  assert.ok(/--fe:\s*calc\([^;]*\*\s*var\(--vf,\s*var\(--pf\)\)\)/.test(body), 'the fill ends where the lens is drawn');
-  // the cap is half the track's height: a full half circle
-  const h = body.match(/\bheight:\s*(\d+)px/);
-  const cr = body.match(/--cr:\s*(\d+(?:\.\d+)?)px/);
-  assert.ok(h && cr && Number(cr[1]) * 2 === Number(h[1]), 'the cap radius is half the track height');
-  // a half circle at the end of the fill, the straight part of the fill up to it, and the empty track under both
-  assert.ok(/radial-gradient\(\s*circle at calc\(var\(--fe\) - var\(--cr\)\) 50%/.test(body), 'a round cap at the end of the fill');
-  assert.ok(/linear-gradient\(to right,[^;]*calc\(var\(--fe\) - var\(--cr\)\)/.test(body), 'the straight part stops where the cap starts');
-  assert.ok(/rgb\(var\(--ink\) \/ 0\.2\)\s*;/.test(body), 'the empty track is the bottom layer');
 });

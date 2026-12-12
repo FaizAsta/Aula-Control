@@ -23,6 +23,7 @@ class FakeCable {
     this.ackAt = 0; // ackDelayMs: when the acknowledgement of the last command becomes visible
     this.echoAt = 0; // echoDelayMs: when the echo of the last data packet becomes visible
     this.echoPending = null;
+    this.liveData = 0; // pages of a live frame (04 20) still to come: they are not echoed
   }
 
   async open() {
@@ -38,6 +39,10 @@ class FakeCable {
     const b = Uint8Array.from(data);
     assert.equal(b.length, 64, 'a feature report is 64 bytes');
     this.sent.push(b);
+    if (this.liveData > 0) {
+      this.liveData--;
+      return;
+    }
     if (this.expecting > 0) {
       this.expecting--;
       const echo = b.slice(); // data packets are echoed
@@ -57,7 +62,8 @@ class FakeCable {
       else if (this.opts.slowAck) this.ackLater = true; // read at once it is only an echo; the acknowledgement shows on the next read
       else reply[3] = 0x01;
     }
-    if ([0x13, 0x17, 0x23, 0x11, 0x27].includes(b[1])) this.expecting = b[8]; // (the screen header, 0x72, is followed by the picture on the display interface instead: FakeDisplay)
+    if (b[0] === 0x04 && b[1] === 0x20) this.liveData = b[8]; // a live frame: its pages follow and the keyboard does not echo them
+    if ([0x13, 0x17, 0x23, 0x11, 0x27, 0x28].includes(b[1])) this.expecting = b[8]; // (the screen header, 0x72, is followed by the picture on the display interface instead: FakeDisplay)
     this.reply = reply;
   }
 
@@ -94,7 +100,22 @@ class FakeCable {
         continue;
       }
       out.push(b[1].toString(16).padStart(2, '0'));
-      if ([0x13, 0x17, 0x23, 0x11, 0x27].includes(b[1])) data = b[8];
+      if ([0x13, 0x17, 0x23, 0x11, 0x27, 0x28, 0x20].includes(b[1])) data = b[8];
+    }
+    return out;
+  }
+
+  /** The live frames received (04 20 + 8 pages each), as 512-byte arrays, in order. */
+  frames() {
+    const out = [];
+    for (let i = 0; i < this.sent.length; i++) {
+      const b = this.sent[i];
+      if (b[0] === 0x04 && b[1] === 0x20 && b[8] === 8 && i + 8 < this.sent.length) {
+        const f = new Uint8Array(512);
+        for (let j = 0; j < 8; j++) f.set(this.sent[i + 1 + j], j * 64);
+        out.push(f);
+        i += 8;
+      }
     }
     return out;
   }

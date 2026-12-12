@@ -56,7 +56,7 @@ test('Classic: a frosted menu in the family of the Support menu, with no-blur an
 });
 
 test('Liquid glass: the menu is a refracting surface, hidden until measured, with capsule rows', () => {
-  assert.match(read('js', 'glass.js'), /const TARGETS = \[[\s\S]*?\.sel-pop[\s\S]*?\.upd-bar/);
+  assert.match(read('js', 'glass.js'), /const TARGETS = \[[\s\S]*?\.sel-pop[\s\S]*?\.upd-card/);
   assert.match(glassCss, /html\.glass \.sel-pop:not\(\.ag\) \{ visibility: hidden; \}/);
   assert.match(glassCss, /html\.glass \.sel-item \{[^}]*border-radius: 999px/);
   assert.match(glassCss, /html\.glass \.sel-pop\.ag \{ background:/);

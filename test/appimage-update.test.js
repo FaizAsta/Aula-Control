@@ -54,7 +54,7 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'aula-appimage-'));
 
 test('the update information names this repository and the AppImage, with the fixed file name from package.json', () => {
   assert.equal(pkg.build.appImage.artifactName, 'Aula-Control-x86_64.AppImage');
-  assert.equal(hook.updateInfoFor(pkg.build.appImage.artifactName), 'gh-releases-zsync|FaizAsta|Aula-F75-software|latest|Aula-Control-x86_64.AppImage.zsync');
+  assert.equal(hook.updateInfoFor(pkg.build.appImage.artifactName), 'gh-releases-zsync|FaizAsta|Aula-Control|latest|Aula-Control-x86_64.AppImage.zsync');
   assert.equal(hook.updateInfoFor('/some/dir/x.AppImage', 'me/app'), 'gh-releases-zsync|me|app|latest|x.AppImage.zsync');
   assert.throws(() => hook.updateInfoFor('x.AppImage', ''), /updateRepo/);
   assert.throws(() => hook.updateInfoFor('x.AppImage', 'OWNER/REPO'), /updateRepo/);
@@ -122,7 +122,7 @@ test('the hook patches every AppImage, asks zsyncmake for its .zsync file and re
   const made = await hook.afterAllArtifactBuild({ artifactPaths: [path.join(dir, 'Aula-Control-amd64.deb'), a.file] }, { run, warn: assert.fail, log() {} });
   assert.deepEqual(made, [`${a.file}.zsync`]);
   assert.deepEqual(calls, [{ cmd: 'zsyncmake', args: ['-u', 'Aula-Control-x86_64.AppImage', '-o', 'Aula-Control-x86_64.AppImage.zsync', 'Aula-Control-x86_64.AppImage'], cwd: dir }]);
-  assert.equal(hook.readUpdateInfo(a.file), 'gh-releases-zsync|FaizAsta|Aula-F75-software|latest|Aula-Control-x86_64.AppImage.zsync');
+  assert.equal(hook.readUpdateInfo(a.file), 'gh-releases-zsync|FaizAsta|Aula-Control|latest|Aula-Control-x86_64.AppImage.zsync');
 });
 
 test('the .zsync file is made after the text is written into the AppImage (its checksums cover the final file)', async () => {

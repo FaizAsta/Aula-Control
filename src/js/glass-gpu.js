@@ -112,6 +112,7 @@ uniform vec4 uRect;      // the surface: x, y, width, height (CSS px)
 uniform float uRadius;
 uniform float uBezel;    // how deep the bend reaches
 uniform float uCurve;    // the shape of the edge: the bend is (1 - t)^uCurve of the pull at depth t (2: circle, the look the glass always had; 4: squircle)
+uniform float uG2;       // the corner's exponent (js/g2.js): the corner is |x|^n + |y|^n = r^n, so 2 is the plain circular corner and above 2 the curvature eases out into the straight edge (G2)
 uniform float uAmount;   // how far the rim pulls (px)
 uniform float uCa;       // the colour fringe, as a share of the pull
 uniform float uBent;     // 1 when the surface bends the picture, 0 when it is only frosted
@@ -279,17 +280,33 @@ void main() {
   vec2 hs = 0.5 * uRect.zw;
   float r = min(uRadius, min(hs.x, hs.y));
   vec2 q = abs(c) - (hs - r);
-  float outside = length(max(q, 0.0));
-  float sdf = outside + min(max(q.x, q.y), 0.0) - r;   // above 0 outside the surface
+  vec2 sg = vec2(c.x < 0.0 ? -1.0 : 1.0, c.y < 0.0 ? -1.0 : 1.0);
+  float sdf;                                             // above 0 outside the surface
+  vec2 n;                                                // the way the nearest edge faces (outward)
+  if (q.x > 0.0 && q.y > 0.0) {
+    if (uG2 > 2.001) {
+      // G2 corner (js/g2.js edge()): the first-order distance to the superellipse |x|^n + |y|^n = r^n, which is exact on the curve
+      vec2 a = q / r;
+      vec2 p = pow(a, vec2(uG2 - 1.0));
+      float nm = pow(a.x * p.x + a.y * p.y, 1.0 / uG2);  // the n-norm of the point, in corner radii: 1 on the curve
+      float pg = length(p);
+      sdf = r * (nm - 1.0) * pow(nm, uG2 - 1.0) / pg;
+      n = sg * p / pg;
+    } else {
+      float len = length(q);                             // the plain circular corner
+      sdf = len - r;
+      n = sg * q / len;
+    }
+  } else if (q.x > q.y) {
+    sdf = q.x - r;
+    n = vec2(sg.x, 0.0);
+  } else {
+    sdf = q.y - r;
+    n = vec2(0.0, sg.y);
+  }
   float cov = clamp(0.5 - sdf * uDpr, 0.0, 1.0);
   if (cov <= 0.0) discard;
   float depth = -sdf;                                    // how far inside the rim this pixel is
-
-  vec2 sg = vec2(c.x < 0.0 ? -1.0 : 1.0, c.y < 0.0 ? -1.0 : 1.0);
-  vec2 n;                                                // the way the nearest edge faces (outward)
-  if (q.x > 0.0 && q.y > 0.0) n = sg * q / length(q);
-  else if (q.x > q.y) n = vec2(sg.x, 0.0);
-  else n = vec2(0.0, sg.y);
 
   // A hair of smoothing along the way the edge faces (three taps of a Gaussian, each one shading the glass as it would look a little
   // further in). The glass is worked out exactly now, with no map to step through, so this only has to take the stair-step off a one-pixel rim.
@@ -916,6 +933,7 @@ void main() {
         gl.uniform1f(U('uRadius'), d.r * k);
         gl.uniform1f(U('uBezel'), Math.max(1, d.bezel * k));
         gl.uniform1f(U('uCurve'), d.curve || 2);
+        gl.uniform1f(U('uG2'), d.g2 || 2);
         gl.uniform1f(U('uAmount'), d.amount);
         gl.uniform1f(U('uCa'), d.ca);
         gl.uniform1f(U('uBent'), d.amount > 0 ? 1 : 0);

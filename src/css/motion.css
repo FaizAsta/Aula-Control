@@ -65,10 +65,6 @@
 #btnApply:not(:disabled):not(:hover) { animation: askRing 2.8s ease-out 0.9s infinite; }
 #btnApply { min-width: 156px; }
 
-/* Switches: the track flashes a ring when it is flipped. */
-@keyframes swRing { from { box-shadow: inset 0 0 0 1.5px var(--sw-ring), 0 0 0 0 rgb(var(--ctl) / 0.55); } to { box-shadow: inset 0 0 0 1.5px var(--sw-ring), 0 0 0 9px rgb(var(--ctl) / 0); } }
-.switch.flip { animation: swRing 0.55s ease-out; }
-
 /* Segmented controls: the label that was just chosen pops. */
 @keyframes lblPop { 40% { transform: scale(1.2); } }
 .seg-btn.flip { animation: lblPop 0.4s var(--spring); }

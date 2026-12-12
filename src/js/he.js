@@ -1356,7 +1356,10 @@
           keys = null; // not read: the person's key colours cannot be put back, the lighting still can
         }
         live.snapshot = { light: base, keys };
-        await link.write(CMD.SET_LIGHT, lightingPayload(this.lighting, CUSTOM, base));
+        // The keyboard's own brightness scales every colour in the table, and the card hides the Lighting page's Brightness while it shows, so a
+        // keyboard left at 2 of 9 would show the stream at a fifth of its strength with nothing the person could do about it. The stream
+        // therefore runs at the top level and the card's own Brightness slider sets the strength. liveStop() writes the person's block back.
+        await link.write(CMD.SET_LIGHT, lightingPayload({ ...this.lighting, brightness: BRIGHT_LEVELS }, CUSTOM, base));
         const table = keyTable(new Map());
         await link.write(CMD.SET_KEYS, table);
         live.prev = table;

@@ -28,13 +28,13 @@
 // opposite side (bottom right), a faint thread elsewhere, and it turns smoothly round every corner. The old look was a few
 // fixed white lines painted with box-shadow, the same on every control whatever was behind it.
 //
-// Sliders and scroll bars are glass too: the slider thumb and the scroll bar thumb are lenses laid over the native control (see
-// "sliders" and "scroll bars" below). The update dialog's progress bar is a glass tube like the rest (.upd-bar, in TARGETS); its
-// fill is plain CSS (css/glass.css), with no lens: a lens at the head would make it look like a slider.
+// Scroll bars are glass too: the scroll bar thumb is a lens laid beside the native area (see "scroll bars" below). The sliders are
+// not drawn here: js/lg-slider.js draws them, the same in both styles. The update dialog's progress bar is not glass: it is the thin flat iOS Settings
+// bar (css/glass.css), plain CSS with no lens, so it is not in TARGETS.
 //
 // There is ONE type of glass: REALISTIC. It is thick glass: each surface bends the picture at the rim, with a colour fringe and a
 // reflection. The graphics card draws it: one WebGL shader per surface (js/glass-gpu.js), so it stays smooth and nothing is encoded when
-// a setting changes. The few surfaces that must bend HTML (the slider lens, the tab highlight, the scroll thumb, menus, messages,
+// a setting changes. The few surfaces that must bend HTML (the tab highlight, the scroll thumb, menus, messages,
 // dialogs and the apply bar) cannot be drawn on a canvas, so they use an SVG filter each. If WebGL, or the picture, is not available,
 // every surface uses its SVG filter instead (gpuFailed below), so Realistic still looks the same, only heavier.
 // The sliders cannot make those filters cheaper: they only change numbers inside each filter (how far it shifts, how wide the rim is),
@@ -78,6 +78,43 @@
     const u = Math.min(1, Math.max(0, 1 - t));
     return shape === 'squircle' ? (u * u) * (u * u) : u * u;
   };
+  // G2 corners (js/g2.js): every glass box (not a pill, a capsule or a circle, which keep their round ends) has the continuous-curvature corner
+  // of Kyant's Backdrop shapes (a superellipse, which CSS draws with corner-shape) instead of a circular one. The page, the graphics card and the maps all take the corner's exponent from one place, so
+  // the glass edge, the tint and the outline meet. Without g2.js, or in a browser with no corner-shape, every corner stays circular (n = 2).
+  const G2 = window.AulaG2 && window.AulaG2.supported() ? window.AulaG2 : null;
+  const g2Of = (w, h, radius) => (G2 ? G2.exponent(w, h, radius) : 2);
+  const g2Key = (n) => (n > 2.001 ? 'g' + n.toFixed(2) : ''); // the plain corner keeps the old keys
+  const EDGE = {};
+  // How far inside the rim a point is and which way the edge faces (js/g2.js edge(); the plain circular corner without it).
+  const edgeAt = (cx, cy, hw, hh, r, n) => {
+    if (G2) return G2.edge(cx, cy, hw, hh, r, n, EDGE);
+    const qx = Math.abs(cx) - (hw - r);
+    const qy = Math.abs(cy) - (hh - r);
+    const outside = Math.hypot(Math.max(qx, 0), Math.max(qy, 0));
+    EDGE.depth = r - outside - Math.min(Math.max(qx, qy), 0);
+    if (qx > 0 && qy > 0) {
+      const len = Math.hypot(qx, qy);
+      EDGE.nx = (Math.sign(cx) * qx) / len;
+      EDGE.ny = (Math.sign(cy) * qy) / len;
+    } else if (qx > qy) {
+      EDGE.nx = Math.sign(cx);
+      EDGE.ny = 0;
+    } else {
+      EDGE.nx = 0;
+      EDGE.ny = Math.sign(cy);
+    }
+    return EDGE;
+  };
+  // The corner of one surface goes on its element as corner-shape (an inline style, so a pseudo-element that has border-radius: inherit can
+  // inherit it too: css/glass-g2.css), and is dropped again when the glass goes.
+  function tagCorner(el, n) {
+    if (!G2 || !el.style) return;
+    const v = G2.css(n);
+    if (el._agG2 === v) return;
+    el._agG2 = v;
+    if (v) el.style.setProperty('corner-shape', v);
+    else el.style.removeProperty('corner-shape');
+  }
   // Transparency (Settings > Theme > Liquid glass > Customise > Transparency): how see-through the glass is. It works on the TINT, the colour wash every
   // surface wears on top of the blur (the dark or white veil of a button, a card, a menu, a box):
   //   0    fully solid glass: every tint is opaque, so nothing of the picture shows through (the lit edge, the shadows and the bend of the rim stay);
@@ -108,11 +145,21 @@
     const k = c >= half ? 0 : (half - c) / half;
     return Math.round(k * 1000) / 1000;
   };
+  // Legible text on clear glass (css/glass-legible.css). How much help the words need, 0 to 1: the more of the tint is gone (Transparency above 50), or the
+  // stronger the picture shows (its Opacity above 50%, which app.js leaves on <html> as --ag-bgop), the more the picture fights the text. At the usual look it is
+  // 0, the class stays off and the stylesheet costs nothing. The glass itself is not touched.
+  const LEG_FROM_PICTURE = 0.6; // a picture at full Opacity asks for this much halo, a clear glass for up to 1
+  const legibility = (t, bgop) => {
+    const clear = 1 - tintScale(t);
+    const op = Number.isFinite(bgop) ? Math.min(1, Math.max(0, bgop)) : 0.5;
+    const pic = Math.max(0, (op - 0.5) / 0.5) * LEG_FROM_PICTURE;
+    return Math.round(Math.max(clear, pic) * 1000) / 1000;
+  };
   const TARGETS = [
     '.tabs, .tab-ind, .seg, .btn, .pill-btn', // controls
     '.select, .text-in, .color-pick, .win-btn, .day, .ka-chip, .ka-key', // dropdowns, inputs, window buttons, small buttons
     '.chip, .sb-chip, .stage-view, .exp-badge, .bat-bar', // pills, status chips, the battery bar
-    '.effect, .hm-dev, .sp-card, .lp-card, .toast, .sup-pop, .sel-pop, .upd-card, .upd-bar', // cards, device tiles, the UI choice, messages, the Support menu, the dropdown menu, dialogs, the update progress bar
+    '.effect, .hm-dev, .sp-card, .lp-card, .toast, .sup-pop, .sel-pop, .upd-card', // cards, device tiles, the UI choice, messages, the Support menu, the dropdown menu, dialogs
   ].join(', ');
   const PANELS = '.group, .help-body, .stage, .applybar, .mx-exp, .eff-top'; // boxes that hold other glass controls (see the note above); the Unsaved changes bar holds Revert and Apply; the F75 Max / HE experimental note holds the Experimental pill; the Effect heading card (.eff-top) holds the chips
   // A box is big next to its rim, so the same numbers that look right on a pill read as a thin outline on it. Panels get a
@@ -150,18 +197,18 @@
     lift: 0.12, // ... and never fully dark, so even a dark picture leaves a visible edge
     width: [2, 3], // px, how deep the reflection reaches in from the edge (smallest and largest) ...
     widthShare: 0.05, // ... as a share of the shorter side
-    // The slider thumb and the sliding tab highlight are clear lenses, held and dragged by hand: they get a brighter, deeper reflection.
+    // The sliding tab highlight and the scroll thumb are clear lenses, held and dragged by hand: they get a brighter, deeper reflection.
     lens: { gain: 2.8, lift: 0.3, floor: 0.4, width: 0.9 }, // gain and lift replace the ones above, floor too, width is added
     pull: [3, 9], // px, on a surface too small to bend: how far in the reflected colours are fetched from (smallest and largest) ...
     pullShare: 0.32, // ... as a share of the shorter side
   };
 
-  const LENSES = '.range-lens, .tab-ind'; // clear lenses that are held and dragged: their rim reflects more (see RIM.lens)
-  // The slider lens is different from the other lens: it is a clear drop you look through at the track, and the track runs through
+  const LENSES = '.tab-ind'; // clear lenses that are held and dragged: their rim reflects more (see RIM.lens)
+  // Not used by any element now (the sliders are drawn by js/lg-slider.js); the profile stays so that the filter keys, the remembered
+  // sizes and the filter builder keep their shape. The slider lens was different from the other lens: it is a clear drop you look through at the track, and the track runs through
   // its middle. To show the bar bending round the edge the rim has to pull from as far in as the middle (so the reach is the whole
   // half-height, not 30%), with a wide bezel, and the frost is off (whatever the Blur setting) so the bar inside stays sharp. Its reflection is a thin,
   // soft line: the lens is clear, the edge only has to be seen.
-  const SLIDER_LENS = '.range-lens';
   const SLIDER = {
     amount: 1.7, // times the person's Refraction setting
     reach: 0.36, // the strongest pull, as a share of the shorter side (a lens 40 px high: 14 px)
@@ -171,12 +218,6 @@
   };
   // `lens` is false (a plain surface), true (the tab highlight and other lenses) or 'slider' (the slider lens). Its reflection settings:
   const lensRim = (lens) => (lens === 'slider' ? SLIDER.rim : lens === 'panel' ? PANEL_RIM : lens ? RIM.lens : null);
-  const RANGES = 'input.range'; // sliders: the native thumb is hidden and a glass lens is drawn over it (see "sliders" below)
-  const THUMB = 48; // px, width of the native (invisible) thumb = the resting pill (css/glass.css --th): the lens rests on it, so the travel stays the same
-  const PEEK_MS = 700; // how long the lens stays swollen after a key press or wheel nudge
-  const JELLY_SPEED = 14; // px per frame of pointer speed at which the held lens stretches the most
-  const GLIDE_HELD_MS = 25; // the slider lens follows the pointer with this time constant (a snug follow, no steps) ...
-  const GLIDE_MS = 70; // ... and settles into its step with this one after letting go, a key press or a change from the page
   const SCROLLERS = '.panels, #maxRoot, .upd-body'; // the areas that scroll: their native bar is hidden and a glass one is drawn
   const SB_GRAB = 18; // px, width of the strip you can grab (the glass thumb in it is 12 px: css/glass.css)
   const SB_INSET = 8; // px, space above and below the thumb's track
@@ -238,7 +279,7 @@
   // controls and text under them, which a canvas below the page cannot see), so they keep their SVG filters.
   let gpu = null; // the renderer while the graphics card is drawing Realistic, otherwise null
   let gpuFailed = false; // WebGL or the picture refused: Realistic uses the SVG filters on every surface until the page is reloaded
-  const GPU_NOT = '.toast, .sup-pop, .sel-pop, .upd-card, .upd, .applybar, .range-lens, .tab-ind, .ag-scroll-thumb';
+  const GPU_NOT = '.toast, .sup-pop, .sel-pop, .upd-card, .upd, .applybar, .tab-ind, .ag-scroll-thumb';
   const gpuWanted = () => on && !isLight() && !gpuFailed && !!window.AulaGpuGlass;
   const gpuTakes = (el) => !!gpu && !el.closest(GPU_NOT);
   function initGpu() {
@@ -277,6 +318,15 @@
       root.style.removeProperty('--ag-tint');
       root.style.removeProperty('--ag-solid');
     }
+    syncLegible();
+  }
+  function syncLegible() {
+    if (!root.style || !root.classList) return;
+    const raw = typeof root.style.getPropertyValue === 'function' ? parseFloat(root.style.getPropertyValue('--ag-bgop')) : NaN;
+    const v = on ? legibility(transparency, raw) : 0;
+    if (v > 0) root.style.setProperty('--ag-leg', String(v));
+    else if (typeof root.style.removeProperty === 'function') root.style.removeProperty('--ag-leg');
+    root.classList.toggle('ag-legible', v > 0);
   }
 
   // ---- Light glass (Realistic with Refraction 0): one blur for every surface. It is a variable on <html> that every glass rule reads as its backdrop filter (the
@@ -324,11 +374,11 @@
     return scratch;
   }
   const dpr = () => Math.min(3, Math.max(1, window.devicePixelRatio || 1)); // sizes the smoothing blur (see smoothing())
-  const pxRatio = () => Math.max(1, window.devicePixelRatio || 1); // screen pixels per CSS px, as it is (1.25, 1.5 ...): the grid the slider lens is snapped to
   const FLAT = new Uint32Array(1); // one "still" pixel (128, 128, 128, opaque), written byte by byte so byte order never matters
   new Uint8Array(FLAT.buffer).set([128, 128, 128, 255]);
-  function mapUrl(w, h, r, bezel, shape) {
-    const key = `${w}x${h}r${Math.round(r)}b${bezel}${shape === DEFAULT_SHAPE ? '' : 's' + shape}`; // the default shape keeps the old key
+  function mapUrl(w, h, r, bezel, shape, g2) {
+    const n = g2 || 2; // the corner's exponent (js/g2.js): 2 is the plain circular corner
+    const key = `${w}x${h}r${Math.round(r)}b${bezel}${shape === DEFAULT_SHAPE ? '' : 's' + shape}${g2Key(n)}`; // the default shape and corner keep the old key
     if (maps.has(key)) return maps.get(key);
     trimMaps(); // panels have large maps and sizes change while the window is dragged
     const mw = Math.max(1, w);
@@ -345,24 +395,11 @@
     const cell = (x, y) => {
       const cx = x + 0.5 - hw;
       const cy = y + 0.5 - hh;
-      const qx = Math.abs(cx) - (hw - mr);
-      const qy = Math.abs(cy) - (hh - mr);
-      const outside = Math.hypot(Math.max(qx, 0), Math.max(qy, 0));
-      const depth = mr - outside - Math.min(Math.max(qx, qy), 0); // how far inside the rim this pixel is
+      const e = edgeAt(cx, cy, hw, hh, mr, n); // how far inside the rim this pixel is, and the outward normal
+      const depth = e.depth;
       if (depth >= mb) return;
-      let nx;
-      let ny; // outward normal
-      if (qx > 0 && qy > 0) {
-        const len = Math.hypot(qx, qy);
-        nx = (Math.sign(cx) * qx) / len;
-        ny = (Math.sign(cy) * qy) / len;
-      } else if (qx > qy) {
-        nx = Math.sign(cx);
-        ny = 0;
-      } else {
-        nx = 0;
-        ny = Math.sign(cy);
-      }
+      const nx = e.nx;
+      const ny = e.ny;
       const t = Math.max(depth, 0) / mb;
       const mag = bend(shape, t); // strongest on the rim, eases to nothing (how quickly: the shape of the edge)
       const i = (y * mw + x) * 4;
@@ -408,8 +445,9 @@
     const back = RIM.bounce * Math.pow(Math.max(-d, 0), RIM.power);
     return Math.min(1, (lens ? lensRim(lens).floor : RIM.floor) + lit + back);
   }
-  function rimMapUrl(w, h, r, width, lens) {
-    const key = `rim${w}x${h}r${Math.round(r)}w${width}${lens === 'slider' ? 'S' : lens === 'panel' ? 'P' : lens ? 'L' : ''}`;
+  function rimMapUrl(w, h, r, width, lens, g2) {
+    const n = g2 || 2;
+    const key = `rim${w}x${h}r${Math.round(r)}w${width}${lens === 'slider' ? 'S' : lens === 'panel' ? 'P' : lens ? 'L' : ''}${g2Key(n)}`;
     if (maps.has(key)) return maps.get(key);
     trimMaps();
     const mw = Math.max(1, w);
@@ -425,24 +463,11 @@
     const cell = (x, y) => {
       const cx = x + 0.5 - hw;
       const cy = y + 0.5 - hh;
-      const qx = Math.abs(cx) - (hw - r);
-      const qy = Math.abs(cy) - (hh - r);
-      const outside = Math.hypot(Math.max(qx, 0), Math.max(qy, 0));
-      const depth = r - outside - Math.min(Math.max(qx, qy), 0); // how far inside the edge this pixel is
+      const e = edgeAt(cx, cy, hw, hh, r, n); // how far inside the edge this pixel is, and the outward normal: the way this bit of edge faces
+      const depth = e.depth;
       if (depth >= reach) return;
-      let nx;
-      let ny; // outward normal: the way this bit of edge faces
-      if (qx > 0 && qy > 0) {
-        const len = Math.hypot(qx, qy);
-        nx = (Math.sign(cx) * qx) / len;
-        ny = (Math.sign(cy) * qy) / len;
-      } else if (qx > qy) {
-        nx = Math.sign(cx);
-        ny = 0;
-      } else {
-        nx = 0;
-        ny = Math.sign(cy);
-      }
+      const nx = e.nx;
+      const ny = e.ny;
       const t = Math.min(1, Math.max(0, 1 - (Math.max(depth, 0) - 0.5) / width)); // 1 on the edge, 0 at the inner end of the band
       const fade = t * t * (3 - 2 * t); // smooth, so the reflection has no hard inner line
       const i = (y * mw + x) * 4;
@@ -500,9 +525,9 @@
   //    bends in from inside; on a surface too small to bend it is the frosted picture fetched again from `pull` px further in (the
   //    direction of each edge is in the map), so even a 12 px thumb reflects what lies inside it, not a fixed white line;
   //  - the map's blue channel says how much of it shows at each pixel (it becomes the mask's alpha).
-  function rimPass(w, h, r, base, bent, lens) {
+  function rimPass(w, h, r, base, bent, lens, g2) {
     const { width, pull } = rimSpec(w, h, lens);
-    const map = `<feImage href="${rimMapUrl(w, h, r, width, lens)}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="rm"/>`;
+    const map = `<feImage href="${rimMapUrl(w, h, r, width, lens, g2)}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="rm"/>`;
     const fetch = bent
       ? ''
       : `<feDisplacementMap in="${base}" in2="rm" scale="${(pull * 2).toFixed(2)}" xChannelSelector="R" yChannelSelector="G" result="rr"/>`;
@@ -515,7 +540,7 @@
       `<feComposite in="rl" in2="${base}" operator="over" result="f"/>`
     );
   }
-  function makeFilter(id, w, h, r, bezel, blur, amount, ca, lens, shape) {
+  function makeFilter(id, w, h, r, bezel, blur, amount, ca, lens, shape, g2) {
     const s = amount * 2; // feDisplacementMap moves a pixel by scale * (value - 0.5)
     // A blur of 0 changes nothing, but the primitive would still be a pass over the whole surface, so with Blur at 0 (the Clear look)
     // the picture is used as it is and the later steps read it from there.
@@ -529,7 +554,7 @@
       body = frost; // nothing to bend: just the frost, no bending map at all (the rim below has a map of its own)
     } else {
       const soft = smoothing(blur);
-      const map = `<feImage href="${mapUrl(w, h, r, bezel, shape)}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="m"/>`;
+      const map = `<feImage href="${mapUrl(w, h, r, bezel, shape, g2)}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="m"/>`;
       post = soft ? `<feGaussianBlur in="f" stdDeviation="${soft.toFixed(2)}" edgeMode="duplicate"/>` : '';
       if (ca === 0) {
         body = frost + map + disp(1, 'o'); // no colour fringe: one shift
@@ -545,7 +570,7 @@
           '<feComposite in="cA" in2="cB" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="o"/>';
       }
     }
-    body += rimPass(w, h, r, s === 0 ? src : 'o', s !== 0, lens) + post; // the reflection goes over the finished glass; the smoothing covers both
+    body += rimPass(w, h, r, s === 0 ? src : 'o', s !== 0, lens, g2) + post; // the reflection goes over the finished glass; the smoothing covers both
     const holder = document.createElement('div');
     holder.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg"><filter id="${id}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">${body}</filter></svg>`;
     return holder.firstChild.firstChild;
@@ -572,15 +597,16 @@
     const blur = slider ? Math.round(params.blur * SLIDER.blur * 100) / 100 : Math.round((params.blur + panelFrost(panel)) * 100) / 100;
     const { amount, ca } = rim(w, h, panel, slider);
     const kind = slider ? 'slider' : panel ? 'panel' : lens; // which reflection the filter ends with (see lensRim)
-    const key = `${w}x${h}r${Math.round(r)}b${bezel}|${blur}|${amount}|${ca}|${lens ? 'L' : ''}${slider ? 'S' : ''}${panel ? 'P' : ''}${shape === DEFAULT_SHAPE ? '' : '~' + shape}|${dpr()}`; // the default shape keeps the old key
-    return { r, bezel, blur, amount, ca, kind, shape, key };
+    const g2 = g2Of(w, h, radius); // the corner (js/g2.js): the same one the surface's element wears
+    const key = `${w}x${h}r${Math.round(r)}b${bezel}|${blur}|${amount}|${ca}|${lens ? 'L' : ''}${slider ? 'S' : ''}${panel ? 'P' : ''}${shape === DEFAULT_SHAPE ? '' : '~' + shape}${g2Key(g2)}|${dpr()}`; // the default shape and corner keep the old key
+    return { r, bezel, blur, amount, ca, kind, shape, g2, key };
   }
   // The filter for a description, built if it does not exist yet (it starts with nobody using it).
   function ensure(w, h, d) {
     let f = filters.get(d.key);
     if (!f) {
       const id = `ag-${++seq}`;
-      const node = makeFilter(id, w, h, d.r, d.bezel, d.blur, d.amount, d.ca, d.kind, d.shape);
+      const node = makeFilter(id, w, h, d.r, d.bezel, d.blur, d.amount, d.ca, d.kind, d.shape, d.g2);
       if (pending) pending.push(node);
       else defs.append(node);
       f = { id, node, refs: 0, key: d.key };
@@ -684,247 +710,6 @@
     list = list.slice(-MAX_SIZES).reverse(); // the newest first
     for (const a of list.slice().reverse()) if (Array.isArray(a)) sizes.set(a.join(','), a); // remembered again, so a start without a visit does not forget them
     warmUp(list, 1500); // let the first screen settle first
-  }
-
-  // ---- sliders: the thumb is a glass lens. At rest it is a small frosted pill; while held it swells into a clear lens that
-  // bends the track (css/glass.css does the looks). The native <input type=range> stays in charge of dragging, keys and
-  // screen readers; the lens is a decorative sibling that follows its value. It goes through the same refraction filter as
-  // every other control: it is laid out at its swollen size and shrunk with CSS `scale`, so the filter is built only once.
-  const lensOf = new Map(); // range input -> { lens, off() }
-  const roRange = new ResizeObserver((entries) => {
-    if (!on) return;
-    const recs = [];
-    for (const e of entries) {
-      const rec = lensOf.get(e.target);
-      if (rec) recs.push(rec);
-    }
-    const spots = recs.map((rec) => rec.measure());
-    recs.forEach((rec, i) => rec.apply(spots[i]));
-  });
-  function mountRange(rng) {
-    if (lensOf.has(rng) || !rng.parentNode) return;
-    const lens = document.createElement('span');
-    lens.className = 'range-lens';
-    lens.setAttribute('aria-hidden', 'true');
-    rng.after(lens); // empty: what you see through it while it is held is the real track, bent by its filter
-    let peek = 0;
-    const hold = (v) => lens.classList.toggle('held', v);
-    // The lens (and the filled part of the track, --vf) does not jump from step to step: what is drawn is a position along the
-    // track, `vis` (0 to 1), not the value. While the pointer holds the lens, `cont` is the pointer's own position and `vis`
-    // follows it, so the lens slides freely under the finger even where the value only has a few steps (brightness has 9 levels);
-    // the value still snaps, in the number beside the slider. Without the pointer (a key, the wheel, a change the page makes, or
-    // letting go) `vis` glides to `target`, the position of the value itself: the lens settles into its step.
-    let geo = null; // where the track is, from the last measurement ({ left, span, y }); null while the slider is hidden
-    let target = 0; // the value's own position, 0 to 1
-    let vis = 0; // the position that is drawn
-    let cont = null; // pointer held: its position along the track, 0 to 1, not rounded to a step; otherwise null
-    let grab = 0; // px between the pointer and the middle of the thumb at the moment it was picked up
-    let glide = 0; // the animation frame of the glide, 0 when none is pending
-    let glideT = 0;
-    let sig = ''; // what the style watcher last saw (see below)
-    const reduced = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    // The lens and the end of the filled bar are placed on the screen's own pixel grid (a multiple of 1 / devicePixelRatio), both from
-    // the same snapped number. The refraction filter picks whole pixels, so a lens that sits between two pixels (or a bar that ends on
-    // one pixel while the lens is on another) makes it pick different pixels every frame: the bent track crawls and shimmers while it
-    // moves. On the grid, the picture inside the lens is the same one at every position and simply travels with it, like a decal. The
-    // glide underneath stays smooth (vis is not rounded); only what is drawn is. Nothing is written while the snapped place has not
-    // changed, so a slow drag does not repaint the bar and re-run the filter for a frame that looks the same.
-    let drawn = NaN; // the snapped distance from the start of the track that is on screen now
-    const paint = () => {
-      if (!geo) return;
-      const d = pxRatio();
-      const at = Math.round(geo.span * vis * d) / d; // px from the start of the track, on the pixel grid
-      if (at === drawn) return;
-      drawn = at;
-      lens.style.setProperty('--lx', `${geo.left + THUMB / 2 + at + (geo.snap || 0)}px`);
-      rng.style.setProperty('--vf', (geo.span > 0 ? at / geo.span : vis).toFixed(5)); // css/glass.css fills the track up to here instead of up to --pf
-    };
-    // One step of the glide: exponential easing by elapsed time (so a slow machine glides at the same pace). It follows the pointer
-    // closely while held and takes its time to settle into a step afterwards.
-    const stepGlide = (now) => {
-      glide = 0;
-      if (!geo) return;
-      const goal = cont != null ? cont : target;
-      const dt = Math.min(100, glideT ? now - glideT : 16.7);
-      glideT = now;
-      const before = vis;
-      vis += (goal - vis) * (1 - Math.exp(-dt / (cont != null ? GLIDE_HELD_MS : GLIDE_MS)));
-      if (Math.abs(goal - vis) < 0.0004) {
-        vis = goal;
-        glideT = 0;
-      } else glide = requestAnimationFrame(stepGlide);
-      paint();
-      // The drop stretches with how fast the lens is really drawn moving (px per 16.7 ms), which is already smooth. The pointer's own
-      // steps are not: a mouse reports unevenly, so the stretch used to flicker from one frame to the next.
-      if (cont != null && geo) {
-        const px = ((vis - before) * geo.span * 16.7) / Math.max(1, dt);
-        if (Math.abs(px) > 0.02) {
-          kick = Math.max(-60, Math.min(60, px));
-          if (!jelly) jelly = requestAnimationFrame(jellyStep);
-        }
-      }
-    };
-    const go = () => {
-      if (!geo) return;
-      if (reduced() || typeof requestAnimationFrame !== 'function') {
-        vis = cont != null ? cont : target;
-        paint();
-      } else if (!glide) glide = requestAnimationFrame(stepGlide);
-    };
-    // Where the lens goes is measured (measure) and written (apply) apart, so that several sliders shown together (a page that
-    // has just been opened) are all measured before the first is changed; one by one, each write made the next measurement lay
-    // the page out again.
-    const measure = () => {
-      const w = rng.offsetWidth;
-      if (!w) return null; // hidden for now: the observer fires again when it is shown
-      const min = rng.min === '' ? 0 : +rng.min;
-      const max = rng.max === '' ? 100 : +rng.max;
-      const pf = max > min ? Math.min(1, Math.max(0, (+rng.value - min) / (max - min))) : 0;
-      // `snap` (CSS px, under half a screen pixel) moves the middle of the thumb, on the screen, onto the pixel grid
-      const d = pxRatio();
-      const mid = rng.getBoundingClientRect().left + THUMB / 2;
-      return { left: rng.offsetLeft, span: w - THUMB, y: rng.offsetTop + rng.offsetHeight / 2, pf, snap: Math.round(mid * d) / d - mid };
-    };
-    const apply = (m) => {
-      if (!m) {
-        geo = null; // hidden: when it is shown again it simply appears at its value
-        return;
-      }
-      const fresh = !geo;
-      geo = m;
-      drawn = NaN; // the grid may have moved (resize, zoom, another screen): write the place again
-      target = m.pf;
-      lens.style.setProperty('--ly', `${m.y}px`);
-      lens.style.setProperty('--lp', String(m.pf));
-      if (fresh && cont == null) vis = target; // first sight of the slider: no glide in from the start of the track
-      paint();
-      if (vis !== (cont != null ? cont : target)) go();
-    };
-    const place = () => {
-      sig = sigOf();
-      apply(measure());
-    };
-    // The pointer's position along the track (0 to 1), for the middle of the thumb to follow it. A panel that is scaled while it
-    // opens is allowed for (the on-screen width against the layout width).
-    const contFrom = (clientX) => {
-      const r = rng.getBoundingClientRect();
-      const k = rng.offsetWidth ? r.width / rng.offsetWidth : 1;
-      const span = r.width - THUMB * k;
-      return span > 0 ? Math.min(1, Math.max(0, (clientX - grab - r.left - (THUMB * k) / 2) / span)) : 0;
-    };
-    // The held lens is a drop of liquid: dragged fast it stretches (css/glass.css reads --lv, -1 to 1: the smoothed pointer speed,
-    // signed by direction), then settles back. Only a scale is applied, never a change of shape, so the filter built for the lens stays exact. `kick` is the latest move, `vel` follows it with a lag, and a frame loop runs only while either moves.
-    // Speeds are in px per 16.7 ms (one frame at 60 Hz) and the easing is by elapsed time, so a slow machine eases at the same pace.
-    let kick = 0;
-    let vel = 0;
-    let jelly = 0;
-    let stepT = 0;
-    let lastLv = '';
-    const jellyStep = (now) => {
-      jelly = 0;
-      const dt = Math.min(100, stepT ? now - stepT : 16.7) / 16.7; // frames since the last step
-      stepT = now;
-      vel += (kick - vel) * (1 - Math.pow(0.7, dt));
-      kick *= Math.pow(0.8, dt);
-      const lv = Math.max(-1, Math.min(1, vel / JELLY_SPEED)).toFixed(3);
-      if (lv !== lastLv) {
-        lastLv = lv;
-        lens.style.setProperty('--lv', lv);
-      }
-      if (Math.abs(vel) > 0.02 || Math.abs(kick) > 0.02) jelly = requestAnimationFrame(jellyStep);
-      else {
-        vel = kick = stepT = 0;
-        lastLv = '';
-        lens.style.removeProperty('--lv');
-      }
-    };
-    const onMove = (e) => {
-      if (!lens.classList.contains('held')) return;
-      if (cont != null) {
-        cont = contFrom(e.clientX); // the lens follows the pointer, not the step the value has snapped to
-        go();
-      }
-    };
-    const letGo = () => {
-      hold(false);
-      window.removeEventListener('pointerup', letGo, true);
-      window.removeEventListener('pointercancel', letGo, true);
-      window.removeEventListener('pointermove', onMove, true);
-      if (cont != null) {
-        cont = null;
-        grab = 0;
-        place(); // the lens glides from where the pointer left it into the step the value snapped to
-      }
-    };
-    const onDown = (e) => {
-      if (rng.disabled || (e.button != null && e.button > 0)) return;
-      clearTimeout(peek);
-      hold(true);
-      // Like the native slider: picked up on the thumb, it keeps the distance between the pointer and the thumb's middle; a press on
-      // the track puts the middle of the thumb under the pointer.
-      const r = rng.getBoundingClientRect();
-      const k = rng.offsetWidth ? r.width / rng.offsetWidth : 1;
-      const mid = r.left + (THUMB * k) / 2 + (r.width - THUMB * k) * target;
-      const onThumb = Math.abs(e.clientX - mid) <= (THUMB * k) / 2 && Math.abs(e.clientY - (r.top + r.height / 2)) <= 13 * k;
-      grab = onThumb ? e.clientX - mid : 0;
-      cont = contFrom(e.clientX);
-      go();
-      window.addEventListener('pointerup', letGo, true);
-      window.addEventListener('pointercancel', letGo, true);
-      window.addEventListener('pointermove', onMove, true);
-    };
-    const onInput = () => {
-      place();
-      if (lens.classList.contains('held')) return; // already swollen by the pointer
-      hold(true); // a key press or wheel nudge: swell briefly so the change is visible
-      clearTimeout(peek);
-      peek = setTimeout(() => hold(false), PEEK_MS);
-    };
-    rng.addEventListener('pointerdown', onDown);
-    rng.addEventListener('input', onInput);
-    rng.addEventListener('change', place);
-    rng.addEventListener('blur', letGo);
-    // app.js moves a slider by setting .value and the --pf variable on its style, which fires no event: watch the style.
-    // paint() writes --vf on the same style, so only a change of what matters (value, range, disabled, --pf) counts.
-    const sigOf = () => `${rng.value}|${rng.min}|${rng.max}|${rng.disabled}|${rng.style.getPropertyValue('--pf')}`;
-    const watch = new MutationObserver(() => {
-      if (sigOf() !== sig) place();
-    });
-    watch.observe(rng, { attributes: true, attributeFilter: ['style', 'min', 'max', 'disabled'] });
-    roRange.observe(rng);
-    live.add(lens);
-    ro.observe(lens); // reports the size straight away, which gives the lens its refraction filter
-    lensOf.set(rng, {
-      lens,
-      place,
-      measure,
-      apply,
-      off() {
-        clearTimeout(peek);
-        letGo();
-        if (jelly && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(jelly);
-        if (glide && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(glide);
-        glide = 0;
-        geo = null;
-        lens.style.removeProperty('--lv');
-        rng.style.removeProperty('--vf'); // Classic fills the track from --pf alone
-        rng.removeEventListener('pointerdown', onDown);
-        rng.removeEventListener('input', onInput);
-        rng.removeEventListener('change', place);
-        rng.removeEventListener('blur', letGo);
-        watch.disconnect();
-        roRange.unobserve(rng);
-        live.delete(lens);
-        ro.unobserve(lens);
-        drop(lens);
-        lens.remove();
-      },
-    });
-    place();
-  }
-  function unmountRanges() {
-    for (const rec of lensOf.values()) rec.off();
-    lensOf.clear();
   }
 
   // ---- scroll bars: the native bar of a scrolling area is hidden (data-ag-scroll) and a glass thumb is drawn beside it. The thumb
@@ -1102,8 +887,14 @@
     raf = 0;
     if (!on) return dirty.clear();
     if (isLight()) {
-      // Light glass (Realistic with no bending): nothing to measure and no filter to build, a surface only has to be marked.
-      for (const el of dirty) if (el.isConnected) markNormal(el);
+      // Light glass (Realistic with no bending): no filter to build, a surface only has to be marked (and given its G2 corner, which needs its
+      // size: all measured first, then written).
+      const marks = [];
+      for (const el of dirty) if (el.isConnected) marks.push([el, G2 ? el.offsetWidth : 0, G2 ? el.offsetHeight : 0, G2 ? cornerOf(el) : 0]);
+      for (const [el, w, h, radius] of marks) {
+        markNormal(el);
+        if (w && h) tagCorner(el, g2Of(w, h, radius));
+      }
       dirty.clear();
       return;
     }
@@ -1146,13 +937,14 @@
     drop(el);
     el.style.removeProperty('--ag-filter');
     el.classList.add(panel ? 'ag-panel' : 'ag', 'ag-gpu');
-    gpu.set(el, { w, h, r: d.r, bezel: d.bezel, curve: SHAPES[d.shape], blur: d.blur, amount: d.amount, ca: d.ca, panel, rimW: spec.width, pull: spec.pull, rimGain: rr.gain, rimLift: rr.lift, rimFloor: rr.floor, rimSat: RIM.sat });
+    gpu.set(el, { w, h, r: d.r, bezel: d.bezel, curve: SHAPES[d.shape], g2: d.g2, blur: d.blur, amount: d.amount, ca: d.ca, panel, rimW: spec.width, pull: spec.pull, rimGain: rr.gain, rimLift: rr.lift, rimFloor: rr.floor, rimSat: RIM.sat });
   }
   function paint(el, w, h, radius) {
+    tagCorner(el, g2Of(w, h, radius)); // the element's own corner, so its tint and outline are the shape the glass is
     if (gpuTakes(el)) return paintGpu(el, w, h, radius);
     if (el.classList.contains('ag-gpu')) el.classList.remove('ag-gpu'); // it was the GPU's and is not any more (a menu that opened inside it)
     const panel = el.matches(PANELS);
-    el.style.setProperty('--ag-filter', `url(#${acquire(el, w, h, radius, panel, !panel && el.matches(LENSES), !panel && el.matches(SLIDER_LENS))})`);
+    el.style.setProperty('--ag-filter', `url(#${acquire(el, w, h, radius, panel, !panel && el.matches(LENSES), false)})`);
     el.classList.add(panel ? 'ag-panel' : 'ag');
   }
   function scan() {
@@ -1173,13 +965,6 @@
       if (isLight()) markNormal(el); // nothing to measure: marked at once
       ro.observe(el); // reports the size straight away, which paints it (light glass: only marks it, see flush)
     }
-    for (const [rng, rec] of lensOf) {
-      if (!rng.isConnected) {
-        rec.off();
-        lensOf.delete(rng);
-      }
-    }
-    for (const rng of document.querySelectorAll(RANGES)) mountRange(rng);
     for (const [area, rec] of barOf) {
       if (!area.isConnected) {
         rec.off();
@@ -1245,7 +1030,6 @@
     clearTimeout(warmTimer);
     warmRun++;
     dirty.clear();
-    unmountRanges();
     unmountScrolls();
     for (const el of live) {
       ro.unobserve(el);
@@ -1253,6 +1037,8 @@
       el._agKey = null;
       el.classList.remove('ag', 'ag-panel');
       el.style.removeProperty('--ag-filter');
+      el.style.removeProperty('corner-shape');
+      el._agG2 = undefined;
     }
     live.clear();
     if (defs) defs.replaceChildren();
@@ -1336,6 +1122,8 @@
     cleanTransparency,
     solidScale,
     tintScale,
+    legibility,
+    syncLegible,
     transparency: () => transparency,
     isLight,
     rim,

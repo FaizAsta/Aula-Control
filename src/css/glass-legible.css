@@ -1,0 +1,40 @@
+/* ==========================================================================
+   Legible text on clear glass (Liquid glass). Loaded after the other glass sheets.
+
+   With Settings > Theme > Liquid glass > Customise > Transparency near 100, the glass has no tint left: its words sit straight on the blurred
+   wallpaper, and on a bright, busy or contrasty picture they melt into it. A strong Opacity for the picture itself does the same at the usual
+   glass. So the words get a soft halo in the opposite colour (dark behind light text, light behind dark text), like the shadow a subtitle wears.
+   Nothing about the glass itself changes: the same blur, bend, tint and edge, so Clear glass keeps its look.
+
+   js/glass.js (syncLegible) puts one number on <html>, --ag-leg, and the class ag-legible while it is above 0:
+     --ag-leg   0 to 1. How clear the glass is (0 up to Transparency 50, then a straight line to 1 at 100), or 0.6 times how far the picture's
+                Opacity is above 50% - whichever is more. At the usual look (Transparency 50, Opacity 50%) it is 0, the class is off, and
+                this file costs nothing. It only matters with a picture or a frosted window behind the glass, so it only applies then.
+   The halo grows with --ag-leg, so there is no step: it fades in as the slider moves.
+   ========================================================================== */
+
+html.glass.ag-legible:is(.has-picture, .frost) {
+  --ag-halo: 0 0 0; /* dark halo behind the light text of the dark theme */
+  --ag-h1: calc(var(--ag-leg, 0) * 0.95); /* tight edge: keeps each letter's outline */
+  --ag-h2: calc(var(--ag-leg, 0) * 0.7); /* soft body */
+  --ag-h3: calc(var(--ag-leg, 0) * 0.5); /* wide glow: calms a busy picture behind a line of text */
+  --ag-text-halo: 0 0 1.5px rgb(var(--ag-halo) / var(--ag-h1)), 0 1px 5px rgb(var(--ag-halo) / var(--ag-h2)), 0 0 16px rgb(var(--ag-halo) / var(--ag-h3));
+  --ag-icon-halo: drop-shadow(0 0 2px rgb(var(--ag-halo) / var(--ag-h1))) drop-shadow(0 0 7px rgb(var(--ag-halo) / var(--ag-h3)));
+}
+html.glass.ag-legible:is(.has-picture, .frost)[data-theme="light"] {
+  --ag-halo: 255 255 255; /* light halo behind the dark text of the light theme */
+}
+
+/* Text is inherited, so the page areas that hold glass carry it down to every word inside them. The floating menus, messages and dialogs are listed
+   one by one because they sit outside .main. */
+html.glass.ag-legible:is(.has-picture, .frost) :is(.top, .main, #maxRoot, .applybar, .toasts, .sup-pop, .sel-pop, .upd-card) {
+  text-shadow: var(--ag-text-halo);
+}
+/* Buttons, dropdowns and inputs do not inherit a text shadow (the browser gives them none), so they are asked to. */
+html.glass.ag-legible:is(.has-picture, .frost) :is(.top, .main, #maxRoot, .applybar, .toasts, .sup-pop, .sel-pop, .upd-card) :is(button, select, input, textarea) {
+  text-shadow: inherit;
+}
+/* The line icons are drawn, not typed, so they get the same halo as a filter. */
+html.glass.ag-legible:is(.has-picture, .frost) :is(.top, .main, #maxRoot, .applybar, .toasts, .sup-pop, .sel-pop, .upd-card) svg.ico {
+  filter: var(--ag-icon-halo);
+}

@@ -115,6 +115,8 @@
     { p: 'max', link: 'cable', code: 0x72, name: 'screen header', dir: 'host', risk: 'write', what: 'Announce a picture for the screen: the slot and the number of 4096-byte chunks (bytes 8..9, little endian).' },
     { p: 'max', link: 'cable', code: 0x02, name: 'apply', dir: 'host', risk: 'write', what: 'Make what was just sent take effect. Also the screen commit after the picture chunks.' },
     { p: 'max', link: 'cable', code: 0xf0, name: 'save', dir: 'host', risk: 'write', what: 'Keep the change in flash memory so it survives power-off.' },
+    { p: 'max', link: 'cable', code: 0x28, name: 'clock header', dir: 'host', risk: 'write', what: 'Music rhythm, once at the start: announces one page that holds the clock (00 01 5a, year since 2000, month, day, hour, minute, second, 00, weekday with Sunday 0, AA 55 at the end). Begin (04 18) goes before it and apply (04 02) after it, and none of the answers is checked. The keyboard clock is set to the computer\'s time.' },
+    { p: 'max', link: 'cable', code: 0x20, name: 'live frame', dir: 'host', risk: 'write', what: 'Music rhythm, for every picture: announces 8 pages (byte 8), which are one 512-byte frame of 4-byte records "index r g b", one per light in a fixed order (Esc first, then the arrows 99, 100 and 102 last, after the two lights 97 and 98), zero-padded. Apply (04 02) goes after the pages. Nothing is saved and the pages are not echoed. The command is the one the VitalyArt F75 Max driver uses for music lighting.' },
 
     // ---- F75 Max, 2.4G: first byte of a 32-byte report
     { p: 'max', link: 'dongle', code: 0x05, name: 'lighting report', dir: 'host', risk: 'write', what: 'Byte 1 = 10, byte 3 mode, 4..6 RGB, 11 colourful, 12 brightness, 13 speed, 14 direction, 17..18 AA 55.' },

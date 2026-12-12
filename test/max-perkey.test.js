@@ -41,3 +41,9 @@ test('the shared per-key styles hang on classes, so the Max card looks like the 
   assert.match(html, /class="btn ghost pk-swap" id="pkSwap"/);
   assert.match(html, /class="val pk-editing" id="pkEditing"/);
 });
+
+test('painted colours go out at full brightness, whatever the Lighting page uses', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '../src/js/max.js'), 'utf8');
+  assert.match(src, /userDefinedSteps\(FULL_BRIGHT\), \.\.\.keyColorSteps\(this\.keyColors\)/);
+  assert.match(src, /const FULL_BRIGHT = 5;/);
+});

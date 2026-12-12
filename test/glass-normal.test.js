@@ -166,7 +166,7 @@ test('glass-normal.css: every rule starts with html.glass.glass-normal, so Class
       assert.ok(/^html\.glass\.glass-normal\b/.test(sel), `selector outside html.glass.glass-normal: ${sel}`);
     }
   }
-  assert.ok(rules >= 3);
+  assert.ok(rules >= 2);
 });
 
 test('glass-normal.css: the edge is painted (a hairline, a lit crescent top left, a bounce bottom right), in both themes', () => {
@@ -187,8 +187,6 @@ test('glass-normal.css: the edge is painted (a hairline, a lit crescent top left
   }
   // the default blur is there for the first paint, before glass.js has set the real one
   assert.ok(/--ag-filter:\s*blur\(\d+(\.\d+)?px\)/.test(rule('html.glass.glass-normal')));
-  // the held slider lens stays sharp enough to see the bar through
-  assert.ok(/\.range-lens\.ag\.held\s*\{\s*--ag-filter:\s*blur\(0?\.?\d+px\)/.test(css));
 });
 
 test('glass-normal.css: nothing in it bends or splits the picture (no url(#filter), no displacement)', () => {

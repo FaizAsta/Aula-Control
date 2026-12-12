@@ -93,7 +93,7 @@ test('glass.js: Squircle packs the bend against the rim and keeps the middle fla
 
 test('glass.js: the maps and the filters are keyed by shape, and the default keeps its old key', () => {
   const js = src('js', 'glass.js');
-  assert.ok(/function mapUrl\(w, h, r, bezel, shape\)/.test(js));
+  assert.ok(/function mapUrl\(w, h, r, bezel, shape, g2\)/.test(js));
   assert.ok(/const mag = bend\(shape, t\);/.test(js), 'the map takes its fall-off from the shape');
   assert.ok(!/const mag = \(1 - t\) \* \(1 - t\);/.test(js), 'no fixed quadratic left in the map');
   const mapKey = js.match(/function mapUrl[\s\S]*?const key = `([^`]*)`/)[1];
@@ -102,7 +102,7 @@ test('glass.js: the maps and the filters are keyed by shape, and the default kee
   const descKey = js.match(/function describe[\s\S]*?const key = `([^`]*)`/)[1];
   assert.ok(descKey.includes('shape === DEFAULT_SHAPE'), 'a squircle filter is not a circle filter');
   assert.ok(/\$\{dpr\(\)\}$/.test(descKey), 'the pixel density still ends the key');
-  assert.ok(/makeFilter\(id, w, h, d\.r, d\.bezel, d\.blur, d\.amount, d\.ca, d\.kind, d\.shape\)/.test(js), 'the filter is made for the shape it was asked for');
+  assert.ok(/makeFilter\(id, w, h, d\.r, d\.bezel, d\.blur, d\.amount, d\.ca, d\.kind, d\.shape, d\.g2\)/.test(js), 'the filter is made for the shape and the corner it was asked for');
   assert.ok(/setShape\(next\)[\s\S]*?maps\.clear\(\);[\s\S]*?repaintAll\(\)/.test(js), 'a new shape drops the old maps and repaints');
 });
 

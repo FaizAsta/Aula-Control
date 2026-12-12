@@ -33,6 +33,9 @@
   /** ColorFull: a rainbow across the board that drifts to the right. Otherwise the one chosen colour. */
   const colorAt = (x, t, o) => (o.colorful === false ? o.color || [0, 255, 0] : hue(fract(x * 0.9 - t / 6000)));
 
+  /** The Brightness slider (10..100 %) as a factor for every colour that is sent. No value: full strength. */
+  const dimOf = (o) => (Number.isFinite(o.bright) ? clamp01(o.bright / 100) : 1);
+
   // ------------------------------------------------------------------ analysis
 
   /**
@@ -190,14 +193,14 @@
     for (const k of geo.keys) if (lit(k, geo, st) >= 0.5) groups[Math.min(7, Math.floor(k.cx * 8))].push(k.led);
     const out = [];
     groups.forEach((leds, i) => {
-      if (leds.length) out.push(...colorAt((i + 0.5) / 8, st.t, opts).map(Math.round), leds.length, ...leds);
+      if (leds.length) out.push(...colorAt((i + 0.5) / 8, st.t, opts).map((v) => Math.round(v * dimOf(opts))), leds.length, ...leds);
     });
     return Uint8Array.from(out);
   }
 
   function render(colors, geo, st, opts = {}) {
     for (const k of geo.keys) {
-      const v = lit(k, geo, st);
+      const v = lit(k, geo, st) * dimOf(opts);
       const c = colorAt(k.cx, st.t, opts);
       P.setKeyColor(colors, k.led, [c[0] * v, c[1] * v, c[2] * v]);
     }
@@ -215,17 +218,23 @@
   // ------------------------------------------------------------------ keyboards that are written key by key (F75 Max, F75 HE)
 
   /**
-   * The same picture as render(), as one R G B triple per key of `geo` (in geo.keys order) instead of a planar block. The F75 Max and
-   * the F75 HE have no live command: their frames are written into the per-key table, which is indexed by light number, so a frame
-   * here is just a colour per key and the keyboard's own module (max.js, he.js) turns it into its table.
+   * The same picture as render(), as one R G B triple per key of `geo` (in geo.keys order) instead of a planar block. The F75 Max has its own
+   * realtime frame (max.js liveFrameBytes) and the F75 HE has no live command (its frames go into the per-key table, he.js): either way a
+   * frame here is just a colour per key, indexed by light number, and the keyboard's own module turns it into what that keyboard takes.
    * `step` rounds every channel to a multiple of it (0 = no rounding): a frame that changes in small steps writes fewer table pages.
+   * `look` makes the picture cheaper to write for a keyboard that takes it a page at a time (the F75 HE): `solid` lights a key fully or
+   * not at all (a bar is whole rows, the key at its top does not glow part way), `still` keeps the rainbow where it is instead of drifting
+   * (a drifting rainbow changes the colour of every lit key in every picture, so every page of the table would be written every time).
    */
-  function renderLeds(out, geo, st, opts = {}, step = 0) {
+  function renderLeds(out, geo, st, opts = {}, step = 0, look = null) {
     const n = geo.keys.length;
+    const solid = !!(look && look.solid);
+    const still = !!(look && look.still);
     for (let i = 0; i < n; i++) {
       const k = geo.keys[i];
-      const v = lit(k, geo, st);
-      const c = colorAt(k.cx, st.t, opts);
+      const level = lit(k, geo, st);
+      const v = (solid ? (level >= 0.5 ? 1 : 0) : level) * dimOf(opts);
+      const c = colorAt(k.cx, still ? 0 : st.t, opts);
       for (let j = 0; j < 3; j++) {
         const x = c[j] * v;
         out[i * 3 + j] = step > 1 ? Math.min(255, Math.round(x / step) * step) : Math.round(x);
@@ -255,7 +264,7 @@
   function boardLook(st, opts = {}) {
     const k = clamp01(Math.max(st.level * 1.7, st.pulse * 0.95));
     const c = opts.colorful === false ? opts.color || [0, 255, 0] : hue(fract(st.t / 6000 + st.beats * 0.11));
-    const q = (v) => Math.round((v * k) / 4) * 4; // steps of 4: a tiny change is not worth a report on a slow link
+    const q = (v) => Math.round((v * k * dimOf(opts)) / 4) * 4; // steps of 4: a tiny change is not worth a report on a slow link
     return { k, rgb: [q(c[0]), q(c[1]), q(c[2])].map((v) => Math.min(255, v)) };
   }
 
@@ -271,11 +280,13 @@
   }
 
   /**
-   * The same check for the F75 Max and F75 HE sessions (max.js, he.js). Both can be written over the USB-C cable and the 2.4G dongle,
-   * so the only reason is that no keyboard is there.
+   * The same check for the F75 Max and F75 HE sessions (max.js, he.js). The F75 HE can be written over the USB-C cable and the 2.4G dongle,
+   * so for it the only reason is that no keyboard is there. A session can add a reason of its own with liveBlock(): the F75 Max streams over
+   * the USB-C cable only, so on the dongle alone it says to plug the cable in.
    */
   function whyNotKeyed(session) {
     if (!session || !session.present || typeof session.liveStart !== 'function') return 'Connect the keyboard first.';
+    if (typeof session.liveBlock === 'function') return session.liveBlock() || '';
     return '';
   }
 
@@ -295,6 +306,7 @@
      *                                  frame is one R G B per key (renderLeds), and the sink says what to do with it:
      *                                    sink.fps            the pace to aim for (the writes themselves set the real pace)
      *                                    sink.step           round every channel to a multiple of this (see renderLeds)
+     *                                    sink.look           { solid, still }: a picture that is cheaper to write (see renderLeds)
      *                                    sink.send(frame)    writes it; frame = { geo, rgb, analyzer, set }. Throws when the keyboard
      *                                                        took nothing, resolves when the frame is written (or was not needed).
      *                                  onFrame(rgb, analyzer, geo) gets the same frame for the picture on screen.
@@ -369,7 +381,7 @@
         if (this.sink) {
           const geo = this._geometry();
           if (!this.rgb || this.rgb.length !== geo.keys.length * 3) this.rgb = new Uint8Array(geo.keys.length * 3);
-          renderLeds(this.rgb, geo, this.analyzer, set, this.sink.step || 0);
+          renderLeds(this.rgb, geo, this.analyzer, set, this.sink.step || 0, this.sink.look || null);
           this.stats.frames++;
           if (this.o.onFrame) this.o.onFrame(this.rgb, this.analyzer, geo);
           await this._sendSink(geo, set);

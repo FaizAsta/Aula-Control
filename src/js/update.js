@@ -44,12 +44,21 @@
     return row.querySelector('.upd-main') || row.firstElementChild;
   }
 
-  function bar(fraction) {
+  // fraction: 0..1, or null to hide the bar. opts.label is the text on the left of the row (what is being updated); on the right goes
+  // the percentage, or opts.note instead of it ("Installing…"), or nothing when opts.pct is false (the size is not known yet);
+  // opts.busy lets a light sweep run over the fill while something is going on that has no progress of its own (css/glass.css).
+  function bar(fraction, opts = {}) {
     $('#updBar').hidden = fraction === null;
+    $('#updTop').hidden = fraction === null;
     if (fraction === null) return;
     const f = Math.max(0, Math.min(1, fraction));
     $('#updFill').style.transform = `scaleX(${f})`; // Classic
-    $('#updBar').style.setProperty('--pf', String(f)); // Liquid glass: the filled width and the lens follow this (css/glass.css)
+    $('#updBar').style.setProperty('--pf', String(f)); // Liquid glass: the filled width follows this (css/glass.css)
+    const pct = Math.round(f * 100);
+    $('#updBar').setAttribute('aria-valuenow', String(pct));
+    $('#updBar').toggleAttribute('data-busy', !!opts.busy);
+    $('#updLbl').textContent = opts.label || '';
+    $('#updPct').textContent = opts.note || (opts.pct === false ? '' : `${pct}%`);
   }
 
   function close(dismiss) {
@@ -97,7 +106,7 @@
     phase = 'downloading';
     $('#updSub').textContent = `Downloading Aula Control ${info.version}…`;
     $('#updMeta').textContent = '';
-    bar(0);
+    bar(0, { label: `Version ${info.version}`, pct: false });
     actions([{ label: 'Cancel', run: () => api.cancel() }]);
   }
 
@@ -124,7 +133,7 @@
   api.latest().then(badge).catch(() => {}); // found before the page finished loading
   api.onProgress((p) => {
     if (phase !== 'downloading') return;
-    bar(p.total ? p.received / p.total : 0);
+    bar(p.total ? p.received / p.total : 0, { label: `Version ${info.version}`, pct: !!p.total });
     $('#updMeta').textContent = p.total ? `${mb(p.received)} of ${mb(p.total)}` : mb(p.received);
   });
   api.onState((s) => {
@@ -133,7 +142,7 @@
       phase = 'installing';
       $('#updSub').textContent = 'Starting the installer. Aula Control closes and opens again when it is done.';
       $('#updMeta').textContent = '';
-      bar(1);
+      bar(1, { label: `Version ${info.version}`, note: 'Installing…', busy: true });
       actions([]);
     } else if (s.state === 'cancelled') close(true);
     else if (s.state === 'error') fail(s.message);

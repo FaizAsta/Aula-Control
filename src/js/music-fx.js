@@ -7,8 +7,9 @@
  * It works on every model. What a picture is, and how it is sent, depends on the keyboard (target() below):
  *   F75, F75 Pro, F87   one per-key colour block through the keyboard's live command (no sound card of its own, nothing stored on it).
  *   F75 HE              the keyboard has no live command, so the per-key table is written, only the pages that changed (he.js liveStart).
- *   F75 Max             USB-C: the per-key table, without the save step (max.js liveStart). 2.4G: one colour for the whole board, because
- *                       the dongle cannot carry a key table.
+ *   F75 Max             USB-C: the keyboard's own realtime frame, one colour for each key, nothing saved on it (max.js liveStart). The 2.4G
+ *                       dongle has no such frame and only a lighting report the keyboard may keep, so it is not streamed through: the card says
+ *                       to plug in the cable.
  * The F75 HE and F75 Max are drawn by this app, so the first time on a real keyboard the person is told and says go on.
  *
  * Where the sound comes from:
@@ -17,8 +18,9 @@
  *   An input       any sound input the system lists: a microphone, "Stereo Mix", or on Linux a "Monitor of ..." entry.
  *
  * What it does to the keyboard: the F75 family overlays live frames and, when they stop, falls back to its own effect by itself. The F75 HE
- * and F75 Max are put in their per-key mode, and when it stops the lighting they had is written back (the HE reads it first; the F75 Max
- * cannot be read, so it gets the lighting the Lighting page shows). The rhythm logic itself is in music-core.js and has its own tests.
+ * is put in its per-key mode, and when it stops the lighting and key colours it had are written back (it reads them first). The F75 Max
+ * is put in live mode and its per-key table is never touched; when it stops it gets back its per-key colours if the app last put those on
+ * it, otherwise the lighting the Lighting page shows (the F75 Max cannot be read). The rhythm logic itself is in music-core.js and has its own tests.
  */
 (() => {
   'use strict';
@@ -35,7 +37,7 @@
   // The colour picker is the one the other effects have: seven swatches you can edit, and the rainbow (ColorFull).
   const HEX = /^#[0-9a-f]{6}$/i;
   const SWATCHES = ['#ff0000', '#00ff00', '#0000ff', '#ffff00', '#ff00ff', '#00ffff', '#e5c75d'];
-  const DEFAULTS = { source: isWindows ? 'system' : 'default', gain: 1, smooth: 4, color: '#00ff00', colorful: true };
+  const DEFAULTS = { source: isWindows ? 'system' : 'default', bright: 100, gain: 1, smooth: 4, color: '#00ff00', colorful: true };
   const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
   // ---------------------------------------------------------------- saved choices
@@ -56,6 +58,7 @@
     return {
       // Windows always follows the system sound, as AULA's software does (an older saved microphone is dropped)
       source: !isWindows && typeof r.source === 'string' && r.source && r.source.length < 400 ? r.source : DEFAULTS.source,
+      bright: num(r.bright, 10, 100, DEFAULTS.bright),
       gain: num(r.gain, 0.5, 3, DEFAULTS.gain),
       smooth: num(r.smooth, 0, 10, DEFAULTS.smooth),
       palette,
@@ -228,6 +231,10 @@
     const refresh = el('button', { class: 'btn ghost small music-refresh', type: 'button', title: 'Look for sound inputs again (this also lets the list show their names)', text: 'Refresh' });
     refresh.addEventListener('click', () => refreshDevices(true));
 
+    const bright = range('musicBright', 'Brightness', 10, 100, set.bright, (v) => `${v}%`, (v) => {
+      set.bright = v;
+      save();
+    });
     const gain = range('musicGain', 'Gain factor', 0.5, 3, set.gain, (v) => v.toFixed(1), (v) => {
       set.gain = v;
       save();
@@ -313,6 +320,7 @@
     panel.append(
       head,
       ...(isWindows ? [] : [row('Sound from', 'musicSource', [source, refresh])]),
+      row('Brightness', 'musicBright', bright.wrap, bright.val),
       row('Gain factor', 'musicGain', gain.wrap, gain.val),
       row('Smoothness', 'musicSmooth', smooth.wrap, smooth.val),
       el('div', { class: 'music-row' }, [
@@ -510,9 +518,11 @@
     const s = t.session;
     if (s.demo || s.liveAck || typeof window.confirm !== 'function') return true;
     const name = NAMES[t.kind];
-    const ok = window.confirm(
-      `Music rhythm on the ${name} is drawn by this app, not by the keyboard. While it runs, the app sends the keyboard new key colours many times a second and puts it in its per-key mode. When you stop it, the lighting the keyboard had is written back. If the app is closed while it runs, the keyboard keeps its last picture until you apply a lighting from the app.\n\nThis has not been tried on a real ${name} yet, and it is not known whether the keyboard keeps every update in its permanent memory. Start it?`
-    );
+    const text =
+      t.kind === 'max'
+        ? `Music rhythm on the F75 Max is drawn by this app, not by the keyboard. While it runs, the app sends the keyboard a new picture of the keys many times a second over the USB-C cable, using the keyboard's own live-lighting command. Nothing is saved on the keyboard and its per-key colours are not touched. When you stop it, your lighting is put back. If the app is closed while it runs, the keyboard keeps its last picture until you apply a lighting from the app.\n\nStart it?`
+        : `Music rhythm on the ${name} is drawn by this app, not by the keyboard. While it runs, the app sends the keyboard new key colours many times a second and puts it in its per-key mode. When you stop it, the lighting the keyboard had is written back. If the app is closed while it runs, the keyboard keeps its last picture until you apply a lighting from the app.\n\nThis has not been tried on a real ${name} yet, and it is not known whether the keyboard keeps every update in its permanent memory. Start it?`;
+    const ok = window.confirm(text);
     if (ok && s.ackSoft) s.ackSoft();
     return ok;
   }
@@ -565,7 +575,7 @@
     au.analyser.getByteFrequencyData(au.bytes);
     return { bytes: au.bytes, sampleRate: au.ctx.sampleRate };
   };
-  const settings = () => ({ gain: set.gain, smooth: set.smooth, color: rgbOf(set.color), colorful: set.colorful });
+  const settings = () => ({ bright: set.bright, gain: set.gain, smooth: set.smooth, color: rgbOf(set.color), colorful: set.colorful });
 
   /** What a frame does for a keyboard that is written key by key. The write itself is the pace: the next frame is drawn once it is done. */
   function makeSink(t) {
@@ -577,14 +587,19 @@
       return {
         fps: 30,
         step: 8, // a frame that changes in small steps writes fewer pages of the table
+        // The HE takes a picture a page at a time and acknowledges every page, so what a picture costs is the number of pages it changes.
+        // Bars of whole rows and a rainbow that stays put change far fewer of them than a glowing top key and a drifting rainbow.
+        look: { solid: true, still: true },
         send: async ({ geo, rgb }) => check(await s.liveFrame(M.ledMap(geo, rgb, S.sendMap))),
       };
     }
     return {
       get fps() {
-        return s.liveKind === 'board' ? 12 : 30;
+        return s.liveKind === 'board' ? 12 : 20; // the keyboard's own live frame: about 20 a second, the writes set the real pace
       },
-      step: 8,
+      get step() {
+        return s.liveKind === 'board' ? 8 : 0; // a live frame is whole every time, so there is no table page to save by rounding the colours
+      },
       send: async ({ geo, rgb, analyzer, set: o }) => {
         if (s.liveKind === 'board') check(await s.liveFrame({ rgb: M.boardLook(analyzer, o).rgb }));
         else check(await s.liveFrame({ colors: M.ledMap(geo, rgb, S.sendMap) }));
@@ -692,8 +707,20 @@
   // ---------------------------------------------------------------- what is shown
   let lastDraw = 0;
 
+  /**
+   * Whether anybody can see the page: false while the window is minimised or in the tray. The keyboard picture stops its own loop then, but
+   * its setState() draws the whole picture at once whenever the loop is stopped, so a stream that kept calling it would redraw a picture
+   * nobody sees 20 to 30 times a second for as long as the sound plays. The keyboard itself is not affected: every frame still goes to it.
+   * Where the page cannot say (an older window.aulaApp), it counts as seen.
+   */
+  function seen() {
+    const a = A();
+    return !(a && typeof a.shown === 'function' && !a.shown());
+  }
+
   /** Every painted frame: the keyboard picture on the page takes the colours, and the small meter shows the bands. */
   function showFrame(frame, an) {
+    if (!seen()) return;
     const a = A();
     if (a && a.view && a.view.setState) a.view.setState({ colors: frame });
     drawMeter(an);
@@ -720,6 +747,7 @@
 
   /** F75 Max / F75 HE: the picture takes what the keyboard was just given (the keyboard's own picture is drawn from `paint`, see max-ui.js). */
   function showKeyedFrame(t, rgb, an, geo) {
+    if (!seen()) return; // nobody can see the picture (see seen()); it takes the next frame once the window is back
     if (t.kind === 'max' && t.session.liveKind === 'board') S.board = M.boardLook(an, settings());
     else {
       S.board = null;
@@ -731,7 +759,7 @@
   }
 
   function hintFor(t) {
-    if (t.kind === 'max') return 'Every key follows the sound on the USB-C cable. On the 2.4G dongle the whole board does, because the dongle cannot carry a key table.';
+    if (t.kind === 'max') return 'Every key follows the sound. Needs the USB-C cable: nothing is saved on the keyboard, and your lighting is put back when you stop.';
     if (t.kind === 'he') return 'The keys follow the sound the computer is playing. USB-C cable or 2.4G dongle. Drawn by this app: the keyboard keeps its last picture if the app closes.';
     return isWindows
       ? 'The keys follow the sound the computer is playing. USB-C cable or 2.4G dongle.'
@@ -822,7 +850,7 @@
     id: 'music-rhythm',
     name: 'Music rhythm',
     tag: 'Follows the sound',
-    info: 'Makes the keys dance to the music playing on the computer. Works on every model, on the USB-C cable and the 2.4G dongle.',
+    info: 'Makes the keys dance to the music playing on the computer. Works on every model on the USB-C cable; the F75, F75 Pro, F87 and F75 HE also work on the 2.4G dongle.',
     draw,
     select() {
       S.picked = true;

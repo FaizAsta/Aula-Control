@@ -1,6 +1,6 @@
 // Motion helpers (v1.3.2). Pure DOM, no knowledge of the keyboard: app.js and home.js call into it.
 //   - ripples on every button press (also for Enter / Space)
-//   - one-shot "flip" and "burst" classes for switches, effect tiles and the theme button
+//   - one-shot "flip" and "burst" classes for segmented controls, effect tiles and the theme button
 //   - task(): a button that shows busy -> done / failed while something runs
 //   - link(): the data-transfer animation on the preview ("tx" while settings are sent to the keyboard, "rx" while they are
 //     read back, then a short ok / warn / bad flash)
@@ -81,10 +81,9 @@
   document.addEventListener(
     'click',
     (e) => {
-      const t = e.target.closest && e.target.closest('.switch, .effect, .seg-btn');
+      const t = e.target.closest && e.target.closest('.effect, .seg-btn');
       if (!usable(t)) return;
-      if (t.classList.contains('switch')) flash(t, 'flip', 560);
-      else if (t.classList.contains('effect')) flash(t, 'burst', 700);
+      if (t.classList.contains('effect')) flash(t, 'burst', 700);
       else if (t.classList.contains('seg-btn')) flash(t, 'flip', 400);
       else flash(t, 'flip', 650);
     },

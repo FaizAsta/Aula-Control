@@ -1,9 +1,11 @@
 'use strict';
 
 /*
- * Music rhythm on the F75 Max and the F75 HE. Neither has a live command, so a picture is written into the keyboard's per-key table:
- *   F75 HE   he.js liveStart / liveFrame / liveStop: only the pages that changed, and the lighting and key colours the keyboard had are put back.
- *   F75 Max  max.js liveStart / liveFrame / liveStop: USB-C writes the table without the save step; the 2.4G dongle gets one colour for the board.
+ * Music rhythm on the F75 Max and the F75 HE.
+ *   F75 HE   has no live command, so a picture is written into the per-key table (he.js liveStart / liveFrame / liveStop): only the pages that
+ *            changed, and the lighting and key colours the keyboard had are put back.
+ *   F75 Max  USB-C: the keyboard's own realtime frame (04 20, 8 pages, 04 02; max.js liveStart / liveFrame / liveStop). The per-key table is never
+ *            written, nothing is saved, and the keyboard goes dark for no moment (the old table rewrite blinked). The 2.4G dongle is not streamed through.
  * The real session code runs against the simulated HE (SimKeyboard) and the fake Max cable and dongle. Whether a real keyboard agrees is only
  * settled by plugging one in; these tests prove what is sent, in which order, and that nothing is left behind.
  */
@@ -200,7 +202,7 @@ for (const [size, link] of [[64, 'cable'], [32, 'dongle']]) {
     assert.equal(start.ok, true, start.error);
     assert.equal(s.liveKind, 'keys');
     assert.equal(sim.light[0], H.CUSTOM, 'the keyboard shows its per-key table now');
-    assert.equal(sim.light[9], 3, 'at the brightness the person chose');
+    assert.equal(sim.light[9], H.BRIGHT_LEVELS, 'at the keyboard\'s top brightness: the card\'s own Brightness slider sets the strength, the Lighting page\'s level is hidden while it shows');
     assert.ok(sim.keys.every((v, i) => (i % 4 === 0 ? true : v === 0)), 'the table starts dark');
 
     const frame = (n) => new Map([[0, [n, 0, 0]], [33, [0, n, 0]], [90, [0, 0, n]]]);
@@ -304,34 +306,92 @@ test('HE: unplugging ends the stream', async () => {
 
 // ------------------------------------------------------------------ F75 Max over USB-C
 
-test('Max cable: a stream puts the keyboard in per-key mode and writes the table without ever saving to flash', async () => {
+test('Max live frame: 82 lights in the vendor driver\'s order, records are `index r g b`, 512 bytes, the rest zero', () => {
+  // Golden values from VitalyArt/Aula-F75-Max-Driver (F75MaxLighting.orderedLEDs and its test testPersistentAndLiveLightingKeepDistinctLayouts).
+  const leds = X.liveLeds();
+  assert.equal(leds.length, 82);
+  assert.equal(new Set(leds).size, 82, 'no light twice');
+  assert.deepEqual(leds.slice(-8), [94, 95, 96, 97, 98, 99, 100, 102]);
+  assert.deepEqual(leds.slice(0, 3), [1, 2, 3], 'Esc, F1, F2');
+  assert.ok(leds.includes(101), 'Up keeps its place in the fifth row, it is not one of the three moved arrows');
+  const all = new Map(leds.map((l) => [l, [0x01, 0x23, 0x45]]));
+  const f = X.liveFrameBytes(all);
+  assert.equal(f.length, 512);
+  assert.deepEqual([...f.slice(0, 8)], [1, 1, 0x23, 0x45, 2, 1, 0x23, 0x45], 'the vendor test: frame.prefix(8)');
+  assert.ok(f.slice(82 * 4).every((v) => v === 0), 'zero padding after the last record');
+  const some = X.liveFrameBytes(new Map([[96, [200, 100, 50]]]));
+  const at = leds.indexOf(96) * 4;
+  assert.deepEqual([...some.slice(at, at + 4)], [96, 200, 100, 50]);
+  assert.deepEqual([...some.slice(0, 4)], [1, 0, 0, 0], 'a light that is not given is dark but still named');
+  assert.throws(() => X.liveFrameBytes(new Map([[500, [1, 1, 1]]])), /no place in the live frame/);
+  assert.throws(() => X.liveFrameBytes(new Map([[97 + 100, [1, 1, 1]]])), /no place/);
+});
+
+test('Max live begin: begin, the clock header, the clock page, apply, in that order', () => {
+  const d = new Date(2026, 11, 11, 13, 5, 9); // Friday 11 December 2026
+  const [begin, head, clock, apply] = X.liveBeginPackets(d);
+  assert.deepEqual([...begin.slice(0, 2)], [0x04, 0x18]);
+  assert.deepEqual([...head.slice(0, 2)], [0x04, 0x28]);
+  assert.equal(head[8], 1, 'one page follows');
+  assert.deepEqual([...clock.slice(0, 11)], [0, 1, 0x5a, 26, 12, 11, 13, 5, 9, 0, 5], 'year since 2000, month, day, hour, minute, second, 0, weekday (Friday = 5)');
+  assert.deepEqual([...clock.slice(62)], [0xaa, 0x55]);
+  assert.deepEqual([...apply.slice(0, 2)], [0x04, 0x02]);
+});
+
+test('Max cable: a stream goes into live mode without saving anything, and never writes the per-key table', async () => {
   const cable = new FakeCable();
   const s = await maxSession([cable]);
   s.setLighting({ mode: 12, brightness: 3 });
   const start = await s.liveStart();
   assert.equal(start.ok, true, start.error);
   assert.equal(s.liveKind, 'keys');
-  assert.deepEqual(cable.ops(), ['18', '13', 'data', '02'], 'begin, select lighting, the user-defined mode, apply: no save');
-  assert.equal(cable.sent[2][0], X.USER_DEFINED);
-  assert.equal(cable.sent[2][9], 3, 'at the brightness of the Lighting page');
+  assert.deepEqual(cable.ops(), ['18', '28', 'data', '02'], 'begin, the clock header and its page, apply: no lighting block, no save');
+  assert.ok(cable.sent.every((b) => b[1] !== 0xf0 && b[1] !== 0x13 && b[1] !== 0x23), 'no save, no lighting select, no key table select');
 
   cable.sent.length = 0;
   const colors = new Map([[1, [255, 0, 0]], [20, [0, 255, 0]]]);
   const r = await s.liveFrame({ colors });
   assert.equal(r.ok, true, r.error);
-  assert.deepEqual(cable.ops(), ['18', '23', ...Array(9).fill('data'), '02'], 'begin, select key colours, nine packets, apply');
-  assert.ok(!cable.ops().includes('f0'), 'nothing is saved');
-  const table = new Uint8Array(576);
-  cable.sent.slice(2, 11).forEach((p, i) => table.set(p, i * 64));
-  assert.deepEqual([...table.slice(4, 8)], [1, 255, 0, 0]);
-  assert.deepEqual([...table.slice(80, 84)], [20, 0, 255, 0]);
-  assert.deepEqual([...table.slice(574)], [0xaa, 0x55]);
+  assert.deepEqual(cable.ops(), ['20', ...Array(8).fill('data'), '02'], 'the live command with 8 pages, the 8 pages, apply');
+  assert.equal(cable.sent[0][8], 8);
+  const [frame] = cable.frames();
+  assert.deepEqual([...frame], [...X.liveFrameBytes(colors)]);
+  assert.deepEqual([...frame.slice(0, 4)], [1, 255, 0, 0]);
+  const at = X.liveLeds().indexOf(20) * 4;
+  assert.deepEqual([...frame.slice(at, at + 4)], [20, 0, 255, 0]);
 
   cable.sent.length = 0;
-  assert.equal((await s.liveFrame({ colors })).skipped, true, 'the same picture is not sent twice');
+  assert.equal((await s.liveFrame({ colors })).skipped, true, 'the same picture is not sent twice in a row');
   assert.equal(cable.sent.length, 0);
   assert.equal((await s.liveFrame({ colors: new Map([[1, [0, 0, 255]]]) })).ok, true);
-  assert.equal(cable.sent.length, 12);
+  assert.equal(cable.sent.length, 10, 'live command, 8 pages, apply');
+});
+
+test('Max cable: a picture is not sent twice in a row, but is sent again after half a second so the keyboard is never left on its own', async () => {
+  const cable = new FakeCable();
+  const s = await maxSession([cable]);
+  await s.liveStart();
+  const colors = new Map([[1, [9, 9, 9]]]);
+  await s.liveFrame({ colors });
+  cable.sent.length = 0;
+  s._live.sentAt -= 600; // as if the last picture went out 600 ms ago
+  const again = await s.liveFrame({ colors });
+  assert.equal(again.ok, true);
+  assert.notEqual(again.skipped, true);
+  assert.equal(cable.frames().length, 1, 'the same picture goes out again as a keep-alive');
+});
+
+test('Max cable: a frame is never written as a key table: no begin, no select, no echo wait, so there is no moment with a half-written table', async () => {
+  const cable = new FakeCable();
+  const s = await maxSession([cable]);
+  await s.liveStart();
+  cable.sent.length = 0;
+  for (let i = 0; i < 5; i++) await s.liveFrame({ colors: new Map([[1, [i * 10 + 10, 0, 0]]]) });
+  const ops = cable.ops();
+  assert.equal(ops.filter((o) => o === '18').length, 0, 'no begin per picture');
+  assert.equal(ops.filter((o) => o === '23').length, 0, 'no key table select per picture');
+  assert.equal(ops.filter((o) => o === '20').length, 5);
+  assert.equal(ops.filter((o) => o === '02').length, 5);
 });
 
 test('Max cable: Stop writes back the lighting the app last sent (with its save), and the person\'s own lighting settings were never touched', async () => {
@@ -364,28 +424,45 @@ test('Max cable: without restore, Stop sends nothing (the keyboard went away, or
   assert.equal(cable.sent.length, 0);
 });
 
-test('Max cable: a picture the keyboard does not echo is a failed picture, the pause before each step doubles, and the stream goes on', async () => {
-  const bad = new FakeCable({ badEcho: true });
-  const s = await maxSession([bad], { waitMs: 30 });
+test('Max cable: a picture the link could not write is a failed picture, every pause doubles up to four times, and the stream goes on', async () => {
+  const cable = new FakeCable();
+  const s = await maxSession([cable]);
   await s.liveStart();
+  const real = cable.sendFeatureReport.bind(cable);
+  cable.sendFeatureReport = async () => {
+    throw new Error('the cable moved');
+  };
   const r = await s.liveFrame({ colors: new Map([[1, [1, 2, 3]]]) });
   assert.equal(r.ok, false);
-  assert.match(r.error, /did not echo/);
-  assert.equal(s._live.delay, 12, 'from 6 ms to 12 ms');
+  assert.match(r.error, /USB-C link failed during a live picture/);
+  assert.equal(s._live.pace, 2);
   assert.equal(s._live.fails, 1);
   assert.equal(s._live.prev, null, 'what the keyboard shows is not known: the next picture is sent in full');
   for (let i = 0; i < 6; i++) await s.liveFrame({ colors: new Map([[1, [1, 2, 3 + i]]]) });
-  assert.equal(s._live.delay, 35, 'never slower than the vendor driver\'s own 35 ms');
+  assert.equal(s._live.pace, 4, 'never more than four times the vendor driver\'s pauses');
+  cable.sendFeatureReport = real;
+  const ok = await s.liveFrame({ colors: new Map([[1, [9, 9, 9]]]) });
+  assert.equal(ok.ok, true, 'the stream goes on once the link is back');
+  assert.equal(s._live.fails, 0);
 });
 
-test('Max cable: a table that has no place for a light is refused before anything is sent', async () => {
+test('Max cable: a keyboard that does not answer reads at all is not a failure: a live command has no answer that matters', async () => {
+  const cable = new FakeCable({ getFails: 1000 });
+  const s = await maxSession([cable]);
+  assert.equal((await s.liveStart()).ok, true);
+  const r = await s.liveFrame({ colors: new Map([[1, [1, 2, 3]]]) });
+  assert.equal(r.ok, true, r.error);
+  assert.equal(cable.frames().length, 1);
+});
+
+test('Max cable: a light the frame has no place for is refused before anything is sent', async () => {
   const cable = new FakeCable();
   const s = await maxSession([cable]);
   await s.liveStart();
   cable.sent.length = 0;
   const r = await s.liveFrame({ colors: new Map([[500, [1, 1, 1]]]) });
   assert.equal(r.ok, false);
-  assert.match(r.error, /outside the key table/);
+  assert.match(r.error, /no place in the live frame/);
   assert.equal(cable.sent.length, 0);
 });
 
@@ -424,6 +501,7 @@ test('Max demo keyboard: a stream runs against the simulated cable', async () =>
   assert.equal((await s.liveStart()).ok, true);
   assert.equal(s.liveKind, 'keys');
   assert.equal((await s.liveFrame({ colors: new Map([[1, [9, 9, 9]]]) })).ok, true);
+  assert.equal(s.cable.frames, 1, 'the demo cable checked a whole frame with every light in its place');
   assert.equal((await s.liveStop()).ok, true);
   await s.leaveDemo();
 });
@@ -441,10 +519,34 @@ test('Max: the go-on answer is remembered with the other settings, and the demo 
 
 // ------------------------------------------------------------------ F75 Max over 2.4G
 
-test('Max dongle: a picture is one lighting report for the whole board (commit, then Static in one colour), never a key table', async () => {
+test('Max dongle only: nothing is streamed, nothing is sent, and the reason says to plug in the cable', async () => {
   const dongle = new FakeDongle();
   const s = await maxSession([dongle]);
+  assert.match(s.liveBlock(), /USB-C cable/);
+  assert.match(M.whyNotKeyed(s), /USB-C cable/, 'the card shows it before Start');
+  const start = await s.liveStart();
+  assert.equal(start.ok, false);
+  assert.match(start.error, /needs the USB-C cable/);
+  assert.equal(s.liveKind, null);
+  assert.equal(dongle.sent.length, 0, 'not one report went to the dongle');
+  const frame = await s.liveFrame({ rgb: [1, 2, 3] });
+  assert.equal(frame.skipped, true);
+  assert.equal(dongle.sent.length, 0);
+});
+
+test('Max: with the cable plugged in nothing blocks the stream, and with nothing plugged in it says to connect', async () => {
+  const s = await maxSession([new FakeCable()]);
+  assert.equal(s.liveBlock(), '');
+  assert.equal(M.whyNotKeyed(s), '');
+  const none = await maxSession([]);
+  assert.match(none.liveBlock(), /Connect the keyboard/);
+});
+
+test('Max dongle with dongleBoard on (the old one-colour pulse, off by default): a picture is one lighting report for the whole board', async () => {
+  const dongle = new FakeDongle();
+  const s = await maxSession([dongle], { dongleBoard: true });
   s.setLighting({ brightness: 4 });
+  assert.equal(s.liveBlock(), '');
   const start = await s.liveStart();
   assert.equal(start.ok, true, start.error);
   assert.equal(s.liveKind, 'board');
@@ -453,8 +555,7 @@ test('Max dongle: a picture is one lighting report for the whole board (commit, 
   assert.equal(r.ok, true, r.error);
   assert.equal(dongle.sent.length, 2);
   assert.deepEqual([...dongle.sent[0]], [...X.rgbCommitReport()]);
-  assert.deepEqual([...dongle.sent[1]], [...X.rgbReport({ mode: 1, rgb: [200, 40, 0], colorful: false, brightness: 4, speed: 3, direction: 0 })]);
-  assert.equal(dongle.sent[1][3], 1, 'Static');
+  assert.deepEqual([...dongle.sent[1]], [...X.rgbReport({ mode: 1, rgb: [200, 40, 0], colorful: false, brightness: 5, speed: 3, direction: 0 })]);
   dongle.sent.length = 0;
   assert.equal((await s.liveFrame({ rgb: [200, 40, 0] })).skipped, true);
   assert.equal(dongle.sent.length, 0);
@@ -529,6 +630,7 @@ function loadPage({ family, session, sessions = [], confirm = () => true, fill =
   const doc = makeDocument();
   const added = [];
   const views = [];
+  const seen = { on: true }; // is the window on screen (window.aulaApp.shown())
   const media = { opened: 0, closed: 0 };
   const sound = { fill: fill || ((b) => { b.fill(0); for (let i = 4; i < 700; i++) b[i] = 60 + ((i * 7) % 170); }) };
   const stream = { getAudioTracks: () => [{ label: 'x', stop() {}, addEventListener() {} }], getVideoTracks: () => [], getTracks: () => [{ stop() {} }], removeTrack() {} };
@@ -563,6 +665,7 @@ function loadPage({ family, session, sessions = [], confirm = () => true, fill =
   sandbox.aulaApp = {
     session: { on: () => () => {}, ready: false, status: 'idle' },
     view: { setState: (s) => views.push(s) },
+    shown: () => seen.on,
     toast: (m, k) => toasts.push({ m, k }),
     max: {
       active: () => !!family,
@@ -575,7 +678,7 @@ function loadPage({ family, session, sessions = [], confirm = () => true, fill =
   vm.createContext(sandbox);
   vm.runInContext(read('src/js/music-core.js'), sandbox);
   vm.runInContext(read('src/js/music-fx.js'), sandbox);
-  return { sandbox, doc, added, views, media, confirms, renders, toasts, fx: sandbox.AulaMusicFx, effect: added[0], note: () => doc.getElementById('musicNote').textContent };
+  return { sandbox, doc, added, views, seen, media, confirms, renders, toasts, fx: sandbox.AulaMusicFx, effect: added[0], note: () => doc.getElementById('musicNote').textContent };
 }
 
 test('the card moves into the Max / HE column, goes home when that page goes, and the Max / HE stock cards give way while it shows', async () => {
@@ -663,7 +766,7 @@ test('the demo keyboard is not asked and nothing of the question is remembered f
   await page.fx.stop();
 });
 
-test('Max on the cable: Start streams the per-key table, on Stop the lighting comes back; nothing is saved while it runs', async () => {
+test('Max on the cable: Start streams live frames, writes no table and saves nothing; on Stop the lighting comes back', async () => {
   const cable = new FakeCable();
   const s = await maxSession([cable]);
   s.ackSoft();
@@ -671,29 +774,84 @@ test('Max on the cable: Start streams the per-key table, on Stop the lighting co
   const page = loadPage({ family: 'max', session: s, sessions: [s] });
   assert.equal(await page.fx.start(), true, page.note());
   assert.equal(page.confirms.length, 0, 'already said go on');
-  await wait(700);
+  await wait(900);
   const ops = cable.ops();
-  assert.ok(ops.filter((o) => o === '23').length >= 2, `per-key tables: ${ops.filter((o) => o === '23').length}`);
+  assert.ok(ops.filter((o) => o === '20').length >= 3, `live frames: ${ops.filter((o) => o === '20').length}`);
   assert.ok(!ops.includes('f0'), 'no save while it runs');
+  assert.ok(!ops.includes('23'), 'the key table is never written');
+  assert.ok(!ops.includes('13'), 'the lighting block is not touched while it runs');
+  const frames = cable.frames();
+  assert.ok(frames.some((f) => f.some((v, i) => i % 4 !== 0 && v > 0)), 'some keys are lit in the frames');
+  assert.ok(frames.every((f) => X.liveLeds().every((led, i) => f[i * 4] === led)), 'every record names its light, in the vendor order');
   await page.fx.stop();
   const after = cable.ops();
   assert.equal(after.at(-1), 'f0', 'the lighting is written back and kept, as when it was applied');
   assert.deepEqual([...cable.sent.slice().reverse().find((b) => b[0] === 5 && b[14] === 0xaa)].slice(0, 4), [5, 4, 5, 6]);
 });
 
-test('Max on the dongle: Start pulses the whole board and says so', async () => {
+test('Max on the cable: the frames follow the music: a loud sound lights the upper rows, silence leaves only the bottom row', async () => {
+  const cable = new FakeCable();
+  const s = await maxSession([cable]);
+  s.ackSoft();
+  let loud = true;
+  const page = loadPage({ family: 'max', session: s, sessions: [s], fill: (b) => { b.fill(0); if (loud) for (let i = 2; i < 900; i++) b[i] = 230; } });
+  assert.equal(await page.fx.start(), true, page.note());
+  await wait(900);
+  const lit = (f) => X.liveLeds().filter((led, i) => f[i * 4 + 1] + f[i * 4 + 2] + f[i * 4 + 3] > 0).length;
+  const loudMax = Math.max(...cable.frames().map(lit));
+  assert.ok(loudMax > 60, `loud: ${loudMax} of 82 lights on`);
+  loud = false;
+  await wait(1500);
+  const last = cable.frames().at(-1);
+  const quiet = lit(last);
+  assert.ok(quiet < loudMax / 2 && quiet >= 8, `silence: ${quiet} lights on, the bottom row only`);
+  await page.fx.stop();
+});
+
+test('Max on the dongle alone: Start says to plug in the cable, opens no sound and sends nothing', async () => {
   const dongle = new FakeDongle();
   const s = await maxSession([dongle]);
   s.ackSoft();
   const page = loadPage({ family: 'max', session: s, sessions: [s] });
-  assert.equal(await page.fx.start(), true, page.note());
-  assert.match(page.note(), /whole board/);
-  await wait(600);
-  const reports = dongle.sent.filter((r) => r[0] === 0x05);
-  assert.ok(reports.length >= 2, `lighting reports: ${reports.length}`);
-  assert.ok(dongle.sent.every((r) => r[0] !== 0x08 && r[0] !== 0x88), 'no F75 live frames');
-  assert.ok(reports.some((r) => r[4] + r[5] + r[6] > 0), 'some of them are lit');
-  await page.fx.stop();
+  assert.equal(await page.fx.start(), false);
+  assert.match(page.note(), /USB-C cable/);
+  assert.equal(page.media.opened, 0, 'no sound opened');
+  assert.equal(dongle.sent.length, 0);
+  assert.equal(page.fx.running(), false);
+});
+
+test('Max: when the app last put the per-key colours on the keyboard, Stop gives them back by writing only the mode, never the table', async () => {
+  const cable = new FakeCable();
+  const s = await maxSession([cable]);
+  s.paint([1, 20], [10, 20, 30]);
+  assert.equal((await s.applyKeyColors()).ok, true);
+  assert.equal(s._shown, 'keys');
+  await s.liveStart();
+  await s.liveFrame({ colors: new Map([[1, [255, 0, 0]]]) });
+  cable.sent.length = 0;
+  const r = await s.liveStop();
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual(cable.ops(), ['18', '13', 'data', '02', 'f0'], 'the same mode write as Apply on the Per-key page: the user-defined mode');
+  assert.equal(cable.sent[2][0], X.USER_DEFINED);
+  assert.ok(!cable.ops().includes('23'), 'the table in the keyboard is the person\'s own and was never touched');
+  assert.equal(s._shown, 'keys');
+});
+
+test('Max: after the Lighting page was applied, Stop gives the lighting back, and a reset counts as lighting too', async () => {
+  const cable = new FakeCable();
+  const s = await maxSession([cable]);
+  s.paint([1], [10, 20, 30]);
+  await s.applyKeyColors();
+  assert.equal(s._shown, 'keys');
+  await s.applyLighting();
+  assert.equal(s._shown, 'lighting');
+  await s.applyKeyColors();
+  await s.factoryReset();
+  assert.equal(s._shown, 'lighting');
+  await s.liveStart();
+  cable.sent.length = 0;
+  await s.liveStop();
+  assert.equal(cable.sent[2][0], s.lighting.mode, 'the Lighting page\'s effect, not the per-key mode');
 });
 
 test('the stream stops by itself when something else is applied or the keyboard goes, and says why', async () => {
@@ -731,12 +889,15 @@ test('Start with no keyboard says so and opens no sound; a keyboard whose first 
   assert.match(page.note(), /Connect the keyboard/);
   assert.equal(page.media.opened, 0);
 
-  const cable = new FakeCable({ rejectOp: 0x13 });
+  const cable = new FakeCable();
+  cable.sendFeatureReport = async () => {
+    throw new Error('the cable moved');
+  };
   const s = await maxSession([cable]);
   s.ackSoft();
   const p2 = loadPage({ family: 'max', session: s, sessions: [s] });
   assert.equal(await p2.fx.start(), false);
-  assert.match(p2.note(), /did not accept/);
+  assert.match(p2.note(), /USB-C link failed while starting/);
   assert.equal(p2.fx.running(), false);
   assert.equal(p2.media.closed, p2.media.opened, 'the sound is let go');
   assert.equal(s.liveKind, null);
@@ -770,4 +931,160 @@ test('index.html loads the Max, HE and music scripts in an order that works', ()
   const at = (f) => html.indexOf(`js/${f}`);
   assert.ok(at('max.js') > 0 && at('he.js') > 0 && at('music-core.js') > at('max-ui.js'), 'the sessions and their screen are there before the music card looks for them');
   assert.match(read('src/js/music-fx.js'), /querySelector\('#mxLighting \.group'\)/, 'a page built before this script ran is found');
+});
+
+// ------------------------------------------------------------------ the F75 HE: a picture that is cheap to write, and the keyboard's own brightness
+
+test('renderLeds with look.solid lights a key fully or not at all, and look.still keeps the rainbow where it is; no look is the picture it always was', () => {
+  const L = layoutOf(H);
+  const geo = M.makeGeometry(L.KEYS, L.WIDTH, L.HEIGHT);
+  const an = analyzerWith((b) => 0.15 + (b % 5) * 0.17);
+  const plain = M.renderLeds(new Uint8Array(geo.keys.length * 3), geo, an, { colorful: false, color: [200, 100, 40] });
+  const solid = M.renderLeds(new Uint8Array(geo.keys.length * 3), geo, an, { colorful: false, color: [200, 100, 40] }, 0, { solid: true });
+  const partly = geo.keys.filter((_, i) => plain[i * 3] > 0 && plain[i * 3] < 200).length;
+  assert.ok(partly > 0, 'the plain picture has keys that glow part way');
+  geo.keys.forEach((_, i) => {
+    const on = solid[i * 3] === 200 && solid[i * 3 + 1] === 100 && solid[i * 3 + 2] === 40;
+    const off = solid[i * 3] === 0 && solid[i * 3 + 1] === 0 && solid[i * 3 + 2] === 0;
+    assert.ok(on || off, `key ${i}: ${solid[i * 3]},${solid[i * 3 + 1]},${solid[i * 3 + 2]}`);
+    if (Math.abs(plain[i * 3] - 100) > 2) assert.equal(on, plain[i * 3] > 100, 'a key is on when it was at least half lit (not checked at the rounding edge)');
+  });
+  assert.ok(geo.keys.filter((k) => k.height < 0.1).every((k) => { const i = geo.keys.indexOf(k); return solid[i * 3] === 200; }), 'the bottom row stays lit');
+  const at = (t, look) => M.renderLeds(new Uint8Array(geo.keys.length * 3), geo, Object.assign(analyzerWith(0.7), { t }), { colorful: true }, 0, look);
+  assert.notDeepEqual([...at(0)], [...at(3000)], 'the rainbow drifts by default');
+  assert.deepEqual([...at(0, { still: true })], [...at(3000, { still: true })], 'and stays put with still');
+  assert.deepEqual([...M.renderLeds(new Uint8Array(geo.keys.length * 3), geo, an, {}, 0, null)], [...M.renderLeds(new Uint8Array(geo.keys.length * 3), geo, an, {})], 'null look = no look');
+});
+
+test('the Streamer hands the sink\'s look to the picture it draws', async () => {
+  const L = layoutOf(H);
+  const timers = [];
+  const got = [];
+  const st = new M.Streamer({
+    layout: L,
+    sink: { fps: 20, step: 8, look: { solid: true, still: true }, send: async (f) => got.push([...f.rgb]) },
+    spectrum: () => ({ bytes: new Uint8Array(1024).fill(120, 2, 300), sampleRate: 48000 }),
+    settings: () => ({ gain: 1, smooth: 4, colorful: false, color: [0, 240, 0] }),
+    now: () => 0,
+    setTimer: (fn) => timers.push(fn) && timers.length,
+    clearTimer() {},
+  });
+  st.start();
+  await timers.shift()();
+  assert.equal(got.length, 1);
+  const greens = got[0].filter((_, i) => i % 3 === 1);
+  assert.ok(greens.every((v) => v === 0 || v === 240), `whole-row bars: ${[...new Set(greens)]}`);
+});
+
+test('HE sink: the page asks for whole-row bars and a rainbow that stays put, and an HE picture costs far fewer table pages than the glowing, drifting one', async () => {
+  const L = layoutOf(H);
+  const geo = M.makeGeometry(L.KEYS, L.WIDTH, L.HEIGHT);
+  const cost = async (look) => {
+    const sim = new H.SimKeyboard({ frame: 64 });
+    const s = heSession([sim]);
+    await s.scan();
+    assert.equal((await s.liveStart()).ok, true);
+    const an = new M.Analyzer({});
+    let seed = 11;
+    const rand = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+    let writes = 0;
+    let pictures = 0;
+    for (let f = 0; f < 80; f++) {
+      const beat = Math.floor((f * 150) / 480) % 2 ? 1 : 0.45;
+      for (let b = 0; b < an.bands; b++) {
+        const tgt = Math.max(0, Math.min(1, (b < 5 ? 0.85 : b < 10 ? 0.5 : 0.28) * beat + (rand() - 0.5) * 0.25));
+        an.levels[b] += (tgt - an.levels[b]) * 0.55;
+      }
+      an.t = f * 150;
+      const rgb = M.renderLeds(new Uint8Array(geo.keys.length * 3), geo, an, { colorful: true }, 8, look);
+      sim.log.length = 0;
+      const r = await s.liveFrame(M.ledMap(geo, rgb));
+      assert.equal(r.ok, true, r.error);
+      if (f > 0) {
+        writes += sim.log.filter((l) => l[0] === H.CMD.SET_KEYS).length;
+        pictures++;
+      }
+    }
+    await s.liveStop();
+    return writes / pictures;
+  };
+  const now = await cost(null);
+  const calm = await cost({ solid: true, still: true });
+  assert.ok(calm <= now * 0.7, `pages per picture: ${calm.toFixed(1)} against ${now.toFixed(1)}`);
+
+  // and the page really uses that look for the HE, but not for the Max (whose live frame is whole every time)
+  const s = heSession([new H.SimKeyboard({ frame: 64 })]);
+  await s.scan();
+  s.ackSoft();
+  const page = loadPage({ family: 'he', session: s, sessions: [s] });
+  assert.equal(await page.fx.start(), true, page.note());
+  await page.fx.stop();
+});
+
+test('HE page: the stream runs at the keyboard\'s top brightness, shows whole-row bars, and Stop gives back the brightness the person had', async () => {
+  const sim = new H.SimKeyboard({ frame: 64 });
+  const s = heSession([sim]);
+  await s.scan();
+  s.setLighting({ mode: 10, rgb: [1, 2, 3], brightness: 2, speed: 2, direction: 0 }); // the HE user in the video: 2 of 9
+  await s.applyLighting();
+  assert.equal(sim.light[9], 2);
+  const lightBefore = Uint8Array.from(sim.light);
+  s.ackSoft();
+  const page = loadPage({ family: 'he', session: s, sessions: [s], fill: (b) => { b.fill(0); for (let i = 2; i < 900; i++) b[i] = 200; } });
+  assert.equal(await page.fx.start(), true, page.note());
+  assert.equal(sim.light[9], H.BRIGHT_LEVELS, 'the keyboard is at its top level while it streams');
+  assert.equal(s.lighting.brightness, 2, 'the app still remembers the Lighting page\'s level');
+  await wait(500);
+  const table = [];
+  for (let i = 0; i < 126; i++) table.push(sim.keys.slice(i * 4 + 1, i * 4 + 4));
+  const lit = table.filter((c) => c[0] + c[1] + c[2] > 0);
+  assert.ok(lit.length > 40, `a loud sound lights most of the board: ${lit.length}`);
+  await page.fx.stop();
+  assert.deepEqual([...sim.light], [...lightBefore], 'the person\'s own block is back, brightness 2 included');
+  assert.equal(sim.light[9], 2);
+  assert.deepEqual(sim.unsafe, [], 'nothing outside the allow-list was sent');
+});
+
+// ------------------------------------------------------------------ nobody looking: no redraw of a picture that cannot be seen
+
+test('Max and HE: while the window is minimised or in the tray the keyboard still gets every picture, but the keyboard picture on the page is not redrawn', async () => {
+  const cases = [
+    ['max', () => new FakeCable(), (dev) => maxSession([dev]), (dev) => dev.frames().length],
+    ['he', () => new H.SimKeyboard({ frame: 64 }), async (dev) => { const s = heSession([dev]); await s.scan(); return s; }, (dev) => dev.log.filter((l) => l[0] === H.CMD.SET_KEYS).length],
+  ];
+  for (const [family, make, session, sent] of cases) {
+    const dev = make();
+    const s = await session(dev);
+    s.ackSoft();
+    let n = 0; // a sound that keeps changing (a steady one gives the HE's calm picture, which is the same every time and needs no write)
+    const fill = (b) => { b.fill(0); const top = Math.floor(n++ / 3) % 2 ? 700 : 180; for (let i = 4; i < top; i++) b[i] = 60 + ((i * 7) % 170); };
+    const page = loadPage({ family, session: s, sessions: [s], fill });
+    assert.equal(await page.fx.start(), true, `${family}: ${page.note()}`);
+    await wait(500);
+    assert.ok(page.views.filter((v) => typeof v.paint === 'function').length >= 3, `${family}: the picture follows the sound while the window is shown`);
+
+    page.seen.on = false;
+    await wait(150);
+    const drawn = page.views.length;
+    const written = sent(dev);
+    await wait(900);
+    assert.equal(page.views.length, drawn, `${family}: not one picture update while nobody can see it`);
+    assert.ok(sent(dev) > written, `${family}: the keyboard goes on getting pictures (${sent(dev) - written} more)`);
+
+    page.seen.on = true;
+    await wait(500);
+    assert.ok(page.views.length > drawn, `${family}: back on screen, the picture follows the sound again`);
+    await page.fx.stop();
+  }
+});
+
+test('a page that cannot say whether the window is shown (an older window.aulaApp) is treated as shown', async () => {
+  const s = await maxSession([new FakeCable()]);
+  s.ackSoft();
+  const page = loadPage({ family: 'max', session: s, sessions: [s] });
+  delete page.sandbox.aulaApp.shown;
+  assert.equal(await page.fx.start(), true, page.note());
+  await wait(400);
+  assert.ok(page.views.length >= 3, 'the picture is updated');
+  await page.fx.stop();
 });

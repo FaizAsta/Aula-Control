@@ -1,0 +1,51 @@
+/* =====================================================================================================================
+   The on/off switch, the same in Classic and Liquid glass: a 64 x 28 track with a wide white knob that turns into a glass
+   lens while it is held. js/lg-switch.js draws it on a canvas inside the button (.lg). What is written here for the track
+   and the <i> knob is the same switch at rest, for the first paint and for a computer without WebGL.
+   Colours are "red green blue alpha", because the script reads them too.
+   ===================================================================================================================== */
+
+:root { --lg-sw-on: 48 209 88 1; --lg-sw-off: 120 120 128 0.36; }
+:root[data-theme="light"] { --lg-sw-on: 52 199 89 1; --lg-sw-off: 120 120 120 0.2; }
+
+.switch {
+  width: 64px;
+  height: 28px;
+  padding: 0;
+  position: relative;
+  flex: none;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(120 120 128 / 0.36);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-app-region: no-drag;
+}
+:root[data-theme="light"] .switch { background: rgb(120 120 120 / 0.2); }
+.switch[aria-checked="true"] { background: rgb(48 209 88); }
+:root[data-theme="light"] .switch[aria-checked="true"] { background: rgb(52 199 89); }
+.switch i {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 40px;
+  height: 24px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.05);
+}
+.switch[aria-checked="true"] i { transform: translateX(20px); }
+.switch:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* drawn by the script: the button itself is only the place to press */
+.switch.lg, :root[data-theme="light"] .switch.lg, .switch.lg[aria-checked="true"], :root[data-theme="light"] .switch.lg[aria-checked="true"] { background: transparent; }
+.switch.lg i { display: none; }
+.lg-sw-canvas {
+  position: absolute;
+  left: -20px;
+  top: -12px;
+  width: 104px;
+  height: 52px;
+  pointer-events: none;
+}

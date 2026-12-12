@@ -1,0 +1,15 @@
+/* G2 corners for Liquid glass (js/g2.js, js/glass.js tagCorner). glass.js puts `corner-shape: superellipse(K)` on each glass surface as an
+   inline style, so the surface, its tint, its outline and its shadow take the continuous-curvature corner. A pseudo-element or a child that
+   has `border-radius: inherit` copies the radius but not the corner shape (corner-shape is not inherited), so it takes it here: the panels'
+   frosted layer (::after), the light under the finger (.ag-lit) and the ink ripple (.rip). Nothing here has an effect unless glass.js tagged
+   the surface, so Classic and light themes, and a browser with no corner-shape, are untouched. */
+html.glass .ag::before,
+html.glass .ag::after,
+html.glass .ag-panel::before,
+html.glass .ag-panel::after,
+html.glass .ag > .ag-lit,
+html.glass .ag > .rip,
+html.glass .ag-panel > .ag-lit,
+html.glass .ag-panel > .rip {
+  corner-shape: inherit;
+}

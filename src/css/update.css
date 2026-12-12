@@ -29,6 +29,8 @@
 .upd-head { padding: 26px 26px 20px; text-align: center; }
 .upd-head h2 { margin: 0 0 8px; font-size: 22px; }
 .upd-sub { margin: 0; color: var(--text); font-size: 15px; line-height: 1.45; }
+/* The label and percentage above the bar belong to the Liquid glass look (css/glass.css); Classic keeps its plain bar. */
+.upd-top { display: none; }
 .upd-bar { height: 8px; margin-top: 18px; border-radius: 999px; background: rgb(var(--ink) / 0.16); overflow: hidden; }
 .upd-bar[hidden] { display: none; }
 .upd-bar i { display: block; height: 100%; border-radius: inherit; background: var(--hi); transform: scaleX(0); transform-origin: 0 50%; transition: transform 0.25s linear; }

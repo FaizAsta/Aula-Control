@@ -44,6 +44,10 @@
      light theme darkens it so it stays visible on white. Change them here to recolour all of those controls at once. */
   --ctl: 124 214 255;
   --ctl-ink: 124 214 255;
+  /* The slider's fill (the glass slider and the plain one), "r g b" like --ctl but for the sliders alone: #3B85F7, the blue of the
+     iOS-style slider. The switches, the Apply button and the status chip keep --ctl. The same in both themes (the light block
+     repeats it). */
+  --slider-blue: 59 133 247;
 
   --ok: #5fd99a;
   --warn: #f2bb4f;
@@ -139,6 +143,7 @@
   --glow-ink: 36 98 130; /* until app.js derives it from the live colour */
   --ctl: 124 214 255;
   --ctl-ink: 36 98 130;
+  --slider-blue: 59 133 247; /* the same blue as the dark theme (every theme spells out its own tokens, see test/theme.test.js) */
 }
 
 * { box-sizing: border-box; }
@@ -566,7 +571,7 @@ html.frost, html.frost body { background: transparent; }
 .range::-webkit-slider-runnable-track {
   height: 8px;
   border-radius: 99px;
-  background: linear-gradient(to right, rgb(var(--ctl)) calc(var(--th) / 2 + (100% - var(--th)) * var(--pf)), var(--raise) 0);
+  background: linear-gradient(to right, rgb(var(--slider-blue)) calc(var(--th) / 2 + (100% - var(--th)) * var(--pf)), var(--raise) 0);
   box-shadow: inset 0 0 0 1px var(--line);
 }
 .range::-webkit-slider-thumb {
@@ -575,7 +580,7 @@ html.frost, html.frost body { background: transparent; }
   height: var(--thh);
   margin-top: calc((8px - var(--thh)) / 2);
   border-radius: 999px;
-  border: 2px solid rgb(var(--ctl-ink));
+  border: 2px solid rgb(var(--slider-blue));
   background: #fff;
   box-shadow: 0 1px 3px rgb(var(--shade) / 0.3), 0 4px 12px rgb(var(--shade) / 0.38);
   transition: transform 0.15s var(--spring);
@@ -583,7 +588,7 @@ html.frost, html.frost body { background: transparent; }
 .range:hover:not(:disabled)::-webkit-slider-thumb { transform: scale(1.1); }
 .range:active:not(:disabled)::-webkit-slider-thumb { transform: scale(0.95); }
 .range:focus-visible { outline: none; }
-.range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px rgb(var(--ctl) / 0.35), 0 4px 12px rgb(var(--shade) / 0.38); }
+.range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px rgb(var(--slider-blue) / 0.35), 0 4px 12px rgb(var(--shade) / 0.38); }
 .range:disabled { opacity: 0.45; cursor: not-allowed; }
 .range-ends { display: flex; justify-content: space-between; margin-top: 2px; font-size: 11px; color: var(--muted); }
 .seg::before {
@@ -706,36 +711,6 @@ html.frost, html.frost body { background: transparent; }
 .btn.primary { background: var(--btn-bg); color: var(--btn-fg); font-weight: 600; box-shadow: none; }
 .btn.primary:hover:not(:disabled) { background: var(--btn-hover); }
 .btn.primary:disabled { background: var(--btn-off-bg); color: var(--btn-off-fg); opacity: 1; }
-
-/* Switch: an outlined pill with a big white disc and a soft shadow. Off, the track is empty and only its outline shows;
-   on, the track fills with the fixed control colour (--ctl-ink, not the keyboard light) and the disc sits on the right. */
-.switch {
-  --sw-ring: rgb(var(--ink) / 0.4);
-  width: 40px;
-  height: 22px;
-  padding: 0;
-  position: relative;
-  flex: none;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--sw-ring);
-  cursor: pointer;
-  transition: background 0.25s, box-shadow 0.25s;
-}
-.switch i {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--knob);
-  box-shadow: 1px 2px 5px rgb(0 0 0 / 0.4), 0 0 0 0.5px rgb(0 0 0 / 0.08);
-  transition: transform 0.25s var(--spring), background 0.2s;
-}
-.switch[aria-checked="true"] { background: rgb(var(--ctl-ink)); --sw-ring: rgb(var(--ctl-ink)); }
-.switch[aria-checked="true"] i { transform: translateX(18px); background: var(--knob-on); }
 
 /* ------------------------------------------------------------------ apply */
 
@@ -1018,9 +993,6 @@ html.frost, html.frost body { background: transparent; }
 .color-pick { transition: transform 0.2s var(--spring), box-shadow 0.2s; }
 .color-pick:hover { transform: scale(1.06); box-shadow: inset 0 0 0 1px rgb(var(--ink) / 0.3); }
 .text-in, .select { transition: box-shadow 0.2s; }
-.switch i { transition: transform 0.25s var(--spring), background 0.2s, width 0.15s; }
-.switch:active i { width: 22px; }
-.switch[aria-checked="true"]:active i { transform: translateX(14px); }
 
 /* buttons */
 .btn { transition: background 0.15s, color 0.15s, transform 0.18s var(--spring), box-shadow 0.2s; }
@@ -1137,9 +1109,6 @@ html.frost, html.frost body { background: transparent; }
 /* ---- light theme: the few things that need more than a colour swap ---------------------------------------------- */
 
 [data-theme="light"] .tab-ind { background: #fff; }
-[data-theme="light"] .switch { --sw-ring: rgb(var(--ink) / 0.3); }
-[data-theme="light"] .switch[aria-checked="true"] { --sw-ring: rgb(var(--ctl-ink)); }
-[data-theme="light"] .switch i { box-shadow: 1px 2px 5px rgb(var(--shade) / 0.32), 0 0 0 0.5px rgb(var(--shade) / 0.1); }
 
 /* The window buttons in the light theme: dark icons. */
 [data-theme="light"] .win-btn { color: rgb(19 24 36 / 0.72); }

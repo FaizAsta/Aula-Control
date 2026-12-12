@@ -107,6 +107,7 @@
       perkeyOverDongle: false,
       hasSettings: true,
       brightLevels: 5, // brightness runs 1..5
+      perkeyFull: true, // painted colours are sent at full brightness (max.js FULL_BRIGHT)
     },
     he: {
       id: 'he',
@@ -702,7 +703,8 @@
     // several colours is drawn that way whatever single colour was last chosen, and one that can run in either is drawn in multicolour
     // unless it is the running effect (that card shows the real light), Static (its card is the chosen colour) or Off (dark).
     const cardState = (entry) => {
-      const st = { ...fxState(), spread: true }; // spread: a card whose effect shows one colour over the whole board is drawn as a rainbow across the keys (max-fx.js draw)
+      const own = max.ownOf ? max.ownOf(entry.e.mode) : null; // each card in its effect's own colour, speed and direction (F75 Max)
+      const st = { ...fxState(), ...(own ? { rgb: own.rgb, colorful: own.colorful, speed: own.speed, direction: FAM.fxDir(own.direction) } : null), spread: true }; // spread: a card whose effect shows one colour over the whole board is drawn as a rainbow across the keys (max-fx.js draw)
       if (!FAM.colourCards) return st;
       const e = entry.e;
       if (e.mode === 0 || e.mode === 1) return st;
@@ -858,6 +860,7 @@
 
     /** How much of full strength the picture's light is drawn at: the brightness level as a share of the keyboard's levels (1 / levels .. 1). */
     function brightShare() {
+      if (FAM.perkeyFull && (tab === 'perkey' || musicLive())) return 1;
       const n = Math.max(1, FAM.brightLevels);
       const v = Number(max.lighting.brightness);
       return Number.isFinite(v) ? Math.min(1, Math.max(1 / n, v / n)) : 1;
@@ -966,7 +969,7 @@
       const br = $$('#sbBright');
       if (br) {
         br.hidden = !perkey && l.mode === 0;
-        set('#sbBright', `Brightness ${l.brightness}/${FAM.brightLevels}`);
+        set('#sbBright', `Brightness ${perkey && FAM.perkeyFull ? FAM.brightLevels : l.brightness}/${FAM.brightLevels}`);
       }
       // The Live / Picture switch is the app's (it hides it while painting, presses the right button and sets the stage to Picture, app.js
       // renderStageView); only the dot beside it is this keyboard's: lit while its lights are on.

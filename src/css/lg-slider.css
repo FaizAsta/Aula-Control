@@ -1,0 +1,48 @@
+/* =====================================================================================================================
+   The sliders, the same in Classic and Liquid glass: a 6 px bar with a 40 x 24 white thumb that turns into a glass lens while
+   it is held. js/lg-slider.js draws the bar, its fill and the thumb on a canvas laid over the input (.lg-rg-canvas). The input
+   itself stays: it takes the pointer and the keys and holds the value, but what it paints (the bar, the thumb) is made
+   invisible, so the canvas is all you see. Without the script (no WebGL) the input keeps the plain look from css/app.css.
+   The colours are "red green blue alpha", because the script reads them too.
+   ===================================================================================================================== */
+
+.range.lg-range {
+  --th: 40px; /* the native thumb is the size of the drawn one: pressing it keeps the distance to the pointer, pressing the bar centres it */
+  --lg-rg-on: var(--slider-blue) 1; /* the fill and the focus ring: #3B85F7, set in css/app.css */
+  --lg-rg-off: var(--lg-sw-off);
+  height: 40px;
+  /* js/lg-slider.js gives the slider an anchor-name of its own (--lg-rg-1, --lg-rg-2 ...) and the canvas that follows it the same
+     name as position-anchor: one name for all would put every canvas on the last slider of the page */
+}
+.range.lg-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 99px;
+  background: transparent;
+  box-shadow: none;
+}
+.range.lg-range::-webkit-slider-thumb,
+.range.lg-range:hover:not(:disabled)::-webkit-slider-thumb,
+.range.lg-range:active:not(:disabled)::-webkit-slider-thumb,
+.range.lg-range:focus-visible::-webkit-slider-thumb {
+  width: 40px;
+  height: 24px;
+  margin-top: -9px; /* (6 - 24) / 2: the middle of the thumb on the middle of the bar */
+  border: 0;
+  border-radius: 999px;
+  background: transparent !important;
+  box-shadow: none !important;
+  transform: none !important;
+  transition: none !important;
+}
+
+/* drawn by the script: 24 px past each end of the slider, 64 px high, on the middle of the bar (CSS anchor positioning keeps it
+   there however the page moves) */
+.lg-rg-canvas {
+  position: absolute;
+  left: calc(anchor(left) - 24px);
+  width: calc(anchor-size(width) + 48px);
+  top: calc(anchor(center) - 32px);
+  height: 64px;
+  pointer-events: none;
+}
+.range:disabled + .lg-rg-canvas { opacity: 0.45; }

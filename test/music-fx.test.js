@@ -106,6 +106,7 @@ function loadPage({ session, memory = {}, platform = 'Windows', max = false, aud
   const doc = makeDocument();
   const toasts = [];
   const views = [];
+  const seen = { on: true }; // is the window on screen (window.aulaApp.shown())
   const added = [];
   const mem = { ...memory };
   const media = { opened: 0, closed: 0, stopped: 0, fail: null, ended: [] };
@@ -152,13 +153,14 @@ function loadPage({ session, memory = {}, platform = 'Windows', max = false, aud
   sandbox.aulaApp = {
     session,
     view: { setState: (s) => views.push(s) },
+    shown: () => seen.on,
     toast: (msg, kind) => toasts.push({ msg, kind }),
     max: { active: () => max },
   };
   vm.createContext(sandbox);
   vm.runInContext(coreCode, sandbox);
   vm.runInContext(fxCode, sandbox);
-  return { sandbox, doc, toasts, views, added, mem, media, sound, fx: sandbox.AulaMusicFx, effect: added[0], note: () => doc.getElementById('musicNote') };
+  return { sandbox, doc, toasts, views, seen, added, mem, media, sound, fx: sandbox.AulaMusicFx, effect: added[0], note: () => doc.getElementById('musicNote') };
 }
 
 async function withCable(body, prepare = null) {
@@ -219,7 +221,7 @@ test('the controls are a card in the right-hand column, not under the effect pic
     assert.equal(page.doc.group.children[0], panel, 'first card of that column');
     assert.ok(panel.classList.contains('field'), 'dressed like the other cards of the column');
     assert.equal(page.doc.block.children.filter((c) => c === panel).length, 0, 'nothing is added to the left block');
-    for (const id of ['musicGain', 'musicSmooth', 'musicSwatches', 'musicColor', 'musicHex', 'musicColorful', 'musicGo', 'musicNote']) assert.ok(page.doc.getElementById(id), id);
+    for (const id of ['musicBright', 'musicGain', 'musicSmooth', 'musicSwatches', 'musicColor', 'musicHex', 'musicColorful', 'musicGo', 'musicNote']) assert.ok(page.doc.getElementById(id), id);
   });
 });
 
@@ -397,6 +399,29 @@ test('Start on Windows listens to system sound only, sends live frames to the ca
     const after = kb.sets.length;
     await wait(200);
     assert.equal(kb.sets.slice(after).filter((b) => b[0] === 0x08).length, 0);
+  });
+});
+
+test('while the window is minimised or in the tray the keyboard still gets every frame, but the picture and the meter are not redrawn; they go on when the window is back', async () => {
+  await withCable(async ({ s, kb }) => {
+    const page = loadPage({ session: s, audio: { fill: music() } });
+    assert.equal(await page.fx.start(), true, page.note() && page.note().textContent);
+    await wait(400);
+    assert.ok(page.views.length >= 5, `the picture is updated while the window is shown: ${page.views.length}`);
+
+    page.seen.on = false; // minimised or in the tray: the picture's loop is stopped, and setState() would draw the whole picture at once
+    await wait(100); // a frame already on its way may still land
+    const drawn = page.views.length;
+    const sentBefore = kb.sets.filter((b) => b[0] === 0x08).length;
+    await wait(600);
+    assert.equal(page.views.length, drawn, 'not one picture update while nobody can see it');
+    const sentWhileHidden = kb.sets.filter((b) => b[0] === 0x08).length - sentBefore;
+    assert.ok(sentWhileHidden >= 5, `the keyboard goes on getting frames: ${sentWhileHidden}`);
+
+    page.seen.on = true;
+    await wait(300);
+    assert.ok(page.views.length > drawn + 2, `back on screen: the picture follows the sound again (${page.views.length - drawn} updates)`);
+    await page.fx.stop();
   });
 });
 

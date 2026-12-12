@@ -82,7 +82,7 @@ test('reduced motion: every movement is inside no-preference, and the script sta
   const start = css.indexOf('@media (prefers-reduced-motion: no-preference)');
   assert.ok(start > 0);
   const block = css.slice(start);
-  for (const needle of ['@keyframes cmLaunch', '@keyframes cmPage', 'html:not(.glass) .tab-ind', 'html:not(.glass) .seg::before', 'html.cm-fx .upd-card', ':root:not(.glass) .shell', ':root:not(.glass) .switch i']) {
+  for (const needle of ['@keyframes cmLaunch', '@keyframes cmPage', 'html:not(.glass) .tab-ind', 'html:not(.glass) .seg::before', 'html.cm-fx .upd-card', ':root:not(.glass) .shell']) {
     assert.ok(block.includes(needle), `${needle} is inside the no-preference block`);
   }
   // only the springs (custom properties) and the registered property sit outside it

@@ -267,3 +267,13 @@ test('the layout is rebuilt when the board changes under the same KEYS array', a
   assert.notEqual(before, after);
   assert.equal(after.keys.length, 87);
 });
+
+test('the Brightness slider dims every colour that is sent', () => {
+  const geo = M.makeGeometry([{ led: 0, x: 0, y: 5, w: 1, h: 1 }], 16, 6);
+  const st = { levels: new Float32Array(M.BANDS), t: 0, level: 1, pulse: 0, beats: 0 };
+  const o = { colorful: false, color: [200, 100, 0] };
+  assert.deepEqual([...M.renderLeds(new Uint8Array(3), geo, st, { ...o, bright: 50 })], [100, 50, 0]);
+  assert.deepEqual([...M.dongleFrame(geo, st, { ...o, bright: 50 }).slice(0, 3)], [100, 50, 0]);
+  assert.deepEqual(M.boardLook(st, { ...o, bright: 50 }).rgb, [100, 52, 0]);
+  assert.deepEqual([...M.renderLeds(new Uint8Array(3), geo, st, o)], [200, 100, 0]);
+});

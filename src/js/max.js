@@ -47,11 +47,24 @@
   const TRAILER = [0xaa, 0x55];
   const WAIT_MS = 1500; // longest the keyboard is given to acknowledge or echo one USB-C step; the first answer that fits ends the wait
   const POLL_MS = 15; // least pause between two looks at a reply that is not there yet
-  // The live stream (Music rhythm): the pause before each USB-C step starts at LIVE_MIN_MS and doubles after a picture the keyboard did not
-  // take, up to the vendor driver's own 35 ms. Every packet is still acknowledged or echoed before the next goes, so a keyboard that is too slow
-  // for the short pause says so (the step fails) and the stream slows down; it is not left to drop packets silently.
-  const LIVE_MIN_MS = 6;
-  const LIVE_MAX_MS = 35;
+  // The live stream (Music rhythm), USB-C. The keyboard has a realtime lighting command of its own (found in VitalyArt/Aula-F75-Max-Driver,
+  // which runs music lighting on a real F75 Max): `04 20` with 8 pages, the 8 pages of a 512-byte frame, then `04 02`. A frame is a list of
+  // 4-byte records `index r g b`, one per light, packed in a fixed order (liveLeds) and zero-padded. Nothing of it is written to flash, and the
+  // keyboard keeps showing the last frame until the next one or the next lighting command. The old way of drawing music (rewrite the whole
+  // 576-byte key table for every picture: begin, select, nine echoed packets, apply) made the keyboard go dark while the table was written,
+  // which is the blinking people saw.
+  // The pauses are the vendor driver's: 7 ms after a command (the keyboard's answer is read and thrown away, a live command's answer does not
+  // carry the configuration acknowledgement), 3 ms between pages, 6 ms before the apply. A frame the keyboard did not take makes every pause
+  // twice as long, up to LIVE_MAX_PACE times, so a slow keyboard or USB stack slows the stream down instead of dropping pages.
+  const LIVE_PAGES = 8;
+  const LIVE_FRAME = LIVE_PAGES * PACKET; // 512 bytes
+  const LIVE_CMD_MS = 7;
+  const LIVE_PAGE_MS = 3;
+  const LIVE_TAIL_MS = 6;
+  const LIVE_SETTLE_MS = 200; // after the begin sequence, before the first frame
+  const LIVE_MAX_PACE = 4;
+  const LIVE_KEEPALIVE_MS = 500; // a picture equal to the last one is sent again after this long, in case the keyboard drops back on its own
+  const LIVE_ARROWS = [99, 100, 102]; // left, down, right: the vendor driver's frame lists them last, after two lights with no key (97, 98)
   const LIVE_BOARD_GAP_MS = 40; // 2.4G: between the commit report and the lighting report of one picture (the vendor sequence uses 50)
 
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.round(Number(v))));
@@ -108,7 +121,7 @@
     5: 'Most debounce. Wired 17 to 18 ms, 2.4G 19 to 21 ms.',
   };
 
-  const DEFAULT_LIGHTING = { mode: 10, rgb: [0x6e, 0x7b, 0xff], colorful: false, brightness: 4, speed: 3, direction: 0 };
+  const DEFAULT_LIGHTING = { mode: 10, rgb: [0x6e, 0x7b, 0xff], colorful: true, brightness: 4, speed: 3, direction: 0 };
   const DEFAULT_SETTINGS = { response: 2, sleep: 2, winLock: false, altF4Lock: false, altTabLock: false, fnSwitch: false };
 
   /** Each key's light index, from the vendor driver's layout for the F75 Max (Esc is 1). */
@@ -206,6 +219,9 @@
     return [begin(), step('select lighting', command(0x13, { 8: 1 }), 'ack'), step('lighting', p, 'send'), apply(), save()];
   }
 
+  // Painted colours (Per-key, a picture, Music rhythm) go out at the keyboard's top level, whatever the Lighting page's effect uses.
+  const FULL_BRIGHT = 5;
+
   /**
    * The same block in the user-defined mode (0x80), which shows the per-key table. Brightness is at byte 9.
    * `save: false` leaves out the write to flash: the live stream (liveStart) wants the mode on, not kept.
@@ -242,6 +258,45 @@
     steps.push(apply());
     if (keep) steps.push(save());
     return steps;
+  }
+
+  /**
+   * The order of the lights in a live frame, the vendor driver's: every key of the layout row by row (Esc first), the arrows left out, then the
+   * two lights that have no key (97, 98), then left, down, right. 82 lights; Up (101) keeps its place in the fifth row.
+   */
+  function liveLeds() {
+    const keys = keyLayout().map((k) => k.led);
+    return [...keys.filter((led) => !LIVE_ARROWS.includes(led)), 97, 98, ...LIVE_ARROWS];
+  }
+
+  /**
+   * A live frame: 512 bytes, `index r g b` for each light of liveLeds() in that order, the rest zero. `colors` maps a light number to
+   * [r, g, b]; a light that is not in it is dark. A light the frame has no place for is refused, nothing is built.
+   */
+  function liveFrameBytes(colors) {
+    const order = liveLeds();
+    const place = new Set(order);
+    for (const led of colors.keys()) if (!place.has(led)) throw new MaxError(`light ${led} has no place in the live frame`);
+    const f = new Uint8Array(LIVE_FRAME);
+    order.forEach((led, i) => {
+      const c = colors.get(led) || [0, 0, 0];
+      f.set([led, clamp(c[0], 0, 255), clamp(c[1], 0, 255), clamp(c[2], 0, 255)], i * 4);
+    });
+    return f;
+  }
+
+  /** The clock page of the begin sequence: 00 01 5a, year (since 2000), month, day, hour, minute, second, 00, weekday (0 = Sunday), aa 55 at the end. */
+  function liveClockPage(date = new Date()) {
+    const p = new Uint8Array(PACKET);
+    p.set([0, 1, 0x5a, clamp(date.getFullYear() - 2000, 0, 255), date.getMonth() + 1, date.getDate(), date.getHours(), date.getMinutes(), date.getSeconds(), 0, date.getDay()]);
+    p[PACKET - 2] = TRAILER[0];
+    p[PACKET - 1] = TRAILER[1];
+    return p;
+  }
+
+  /** The four packets that start a live stream, in order: begin, the clock header (one page), the clock page, apply. */
+  function liveBeginPackets(date = new Date()) {
+    return [command(0x18), command(0x28, { 8: 1 }), liveClockPage(date), command(0x02)];
   }
 
   // ---- key assignment
@@ -520,6 +575,48 @@
       }
       return { unconfirmed };
     }
+
+    /** One live packet: written, a pause, then the keyboard's answer read and thrown away (it does not carry the configuration acknowledgement). */
+    async _liveWrite(bytes, waitMs) {
+      await this.device.sendFeatureReport(0, bytes);
+      await sleep(waitMs);
+      try {
+        await this._reply();
+      } catch (_) {
+        /* nothing to read: a live command has no answer that matters */
+      }
+    }
+
+    /** Puts the keyboard in live mode: begin, the clock header, the clock page, apply, then a short settle. Nothing is acknowledged or checked. */
+    async liveBegin(date = new Date(), pace = 1) {
+      await this.open();
+      try {
+        for (const p of liveBeginPackets(date)) await this._liveWrite(p, LIVE_CMD_MS * pace);
+        await sleep(LIVE_SETTLE_MS);
+      } catch (err) {
+        if (err instanceof MaxError) throw err;
+        throw new MaxError(`The USB-C link failed while starting the live stream: ${(err && err.message) || err}`);
+      }
+    }
+
+    /** One live frame (512 bytes): `04 20` with 8 pages, the 8 pages, `04 02`. `pace` stretches every pause. */
+    async liveSend(frame, pace = 1) {
+      if (!frame || frame.length !== LIVE_FRAME) throw new MaxError(`A live frame is ${LIVE_FRAME} bytes.`);
+      await this.open();
+      const ms = (v) => Math.round(v * pace);
+      try {
+        await this._liveWrite(command(0x20, { 8: LIVE_PAGES }), ms(LIVE_CMD_MS));
+        for (let i = 0; i < LIVE_PAGES; i++) {
+          await this.device.sendFeatureReport(0, frame.slice(i * PACKET, (i + 1) * PACKET));
+          await sleep(ms(LIVE_PAGE_MS));
+        }
+        await sleep(ms(LIVE_TAIL_MS));
+        await this._liveWrite(command(0x02), ms(LIVE_CMD_MS));
+      } catch (err) {
+        if (err instanceof MaxError) throw err;
+        throw new MaxError(`The USB-C link failed during a live picture: ${(err && err.message) || err}`);
+      }
+    }
   }
 
   /**
@@ -693,6 +790,27 @@
       }
       return { unconfirmed: [] };
     }
+
+    /** The live begin sequence: four whole packets. */
+    async liveBegin(date = new Date()) {
+      this.lastSteps = [];
+      for (const p of liveBeginPackets(date)) {
+        await sleep(this.delayMs);
+        if (p.length !== PACKET) throw new MaxError(`The demo keyboard got a packet that is not ${PACKET} bytes (live begin).`);
+        this.lastSteps.push('live begin');
+      }
+    }
+
+    /** A live frame: it must be whole, and every record must name the light it is for. */
+    async liveSend(frame) {
+      await sleep(this.delayMs);
+      if (!frame || frame.length !== LIVE_FRAME) throw new MaxError(`The demo keyboard got a live frame that is not ${LIVE_FRAME} bytes.`);
+      liveLeds().forEach((led, i) => {
+        if (frame[i * 4] !== led) throw new MaxError(`The demo keyboard got a live frame with light ${frame[i * 4]} where ${led} belongs.`);
+      });
+      this.lastSteps = ['live frame'];
+      this.frames = (this.frames || 0) + 1;
+    }
   }
 
   /** The demo F75 Max's 2.4G link: takes 32-byte reports (checksum checked) and answers the battery query. */
@@ -741,8 +859,13 @@
      * @param opts.storage   { getItem, setItem }
      * @param opts.delayMs   pause between USB-C reports (the keyboard wants ~35 ms)
      */
-    constructor({ hid, storage, delayMs = 35, waitMs = WAIT_MS, screenAckMs = 4000 } = {}) {
-      this.screenAckMs = screenAckMs; // how long one chunk of a screen picture may go unanswered
+    constructor({ hid, storage, delayMs = 35, waitMs = WAIT_MS, screenAckMs = 4000, dongleBoard = false } = {}) {
+      this.screenAckMs = screenAckMs;
+      // Music rhythm over the 2.4G dongle is off. The dongle carries no live frame, only the lighting report, and that report can be kept by the
+      // keyboard (VitalyArt/Aula-F75-Max-Driver sends it at most once a second for that reason). A stream sends it about 12 times a second, which
+      // could wear the keyboard's memory. `dongleBoard: true` brings the old one-colour pulse back (the tests use it).
+      this.dongleBoard = !!dongleBoard;
+      this._shown = null; // what the app last put on the keyboard: 'lighting' (an effect), 'keys' (the per-key colours) or null (not this run) // how long one chunk of a screen picture may go unanswered
       this.hid = hid || (typeof navigator !== 'undefined' ? navigator.hid : null) || null;
       this.storage = storage || null;
       this.delayMs = delayMs;
@@ -752,6 +875,7 @@
       this.display = null; // the screen interface of the USB-C connection (usage page 0xff68)
       this.battery = { percent: null, at: 0 };
       this.lighting = { ...DEFAULT_LIGHTING, rgb: DEFAULT_LIGHTING.rgb.slice() };
+      this.colours = new Map(); // mode -> { rgb, colorful, brightness, speed, direction }: what each effect other than the current one was left with (every effect keeps its own, like the F75)
       this.keyColors = new Map();
       this.settings = { ...DEFAULT_SETTINGS };
       this.busy = false;
@@ -860,16 +984,18 @@
         if (this[kind]) await this[kind].close();
         this[kind] = null;
       }
-      this._real = { storage: this.storage, lighting: this.lighting, settings: this.settings, keyColors: this.keyColors, battery: this.battery, last: this.last, confirmed: this.confirmed, pending: this.pending, refused: this.refused };
+      this._real = { storage: this.storage, lighting: this.lighting, settings: this.settings, keyColors: this.keyColors, colours: this.colours, battery: this.battery, last: this.last, confirmed: this.confirmed, pending: this.pending, refused: this.refused };
       this.storage = null; // nothing of the demo is saved
       this.lighting = { ...DEFAULT_LIGHTING, rgb: DEFAULT_LIGHTING.rgb.slice() };
       this.settings = { ...DEFAULT_SETTINGS };
       this.keyColors = new Map();
+      this.colours = new Map();
       this.battery = { percent: null, at: 0 };
       this.last = null;
       this.pending = [];
       this.refused = [];
       this.demo = true;
+      this._shown = null;
       this.cable = new DemoCableLink();
       this.dongle = new DemoDongleLink();
       this._emit('presence');
@@ -881,6 +1007,7 @@
       if (!this.demo) return;
       const real = this._real;
       this.demo = false;
+      this._shown = null;
       this.cable = null;
       this.dongle = null;
       this.display = null;
@@ -899,8 +1026,38 @@
 
     // ------------------------------------------------------------ what the app remembers
 
+    /**
+     * Everything an effect keeps for itself: colour, brightness, speed and direction, as it was last left, else the defaults. The keyboard
+     * holds one lighting block (the effect on show and its values), so this app keeps what each other effect was left with and puts it
+     * back when that effect is chosen again. That is what the F75 does in its own per-effect table.
+     */
+    ownOf(mode) {
+      const c = (mode === this.lighting.mode ? this.lighting : this.colours.get(mode)) || {};
+      const d = DEFAULT_LIGHTING;
+      return {
+        rgb: (Array.isArray(c.rgb) ? c.rgb : d.rgb).slice(),
+        colorful: c.colorful === undefined ? d.colorful : !!c.colorful,
+        brightness: clamp(c.brightness === undefined ? d.brightness : c.brightness, 1, 5),
+        speed: clamp(c.speed === undefined ? d.speed : c.speed, 1, 5),
+        direction: clamp(c.direction === undefined ? d.direction : c.direction, 0, 3),
+      };
+    }
+
+    /** An effect's own colour: what it was last given, else the default. */
+    colourOf(mode) {
+      const { rgb, colorful } = this.ownOf(mode);
+      return { rgb, colorful };
+    }
+
     setLighting(patch) {
-      const l = { ...this.lighting, ...patch };
+      const from = this.lighting.mode;
+      const to = patch.mode === undefined ? from : clamp(patch.mode, 0, 19);
+      let own = null;
+      if (to !== from) {
+        own = this.ownOf(to);
+        this.colours.set(from, this.ownOf(from));
+      }
+      const l = { ...this.lighting, ...own, ...patch };
       l.mode = clamp(l.mode, 0, 19);
       l.brightness = clamp(l.brightness, 1, 5);
       l.speed = clamp(l.speed, 1, 5);
@@ -954,10 +1111,31 @@
       try {
         const j = JSON.parse(this.storage.getItem(STORE_KEY) || 'null');
         if (!j) return;
-        if (j.lighting) this.setLightingQuiet(j.lighting);
+        // Saved before multicolour became the default (no rgbDefault mark): switch it on once. What is picked after that is kept.
+        if (j.lighting) this.setLightingQuiet(j.rgbDefault ? j.lighting : { ...j.lighting, colorful: true });
         if (j.settings) {
           const s = { ...DEFAULT_SETTINGS, ...j.settings };
           this.settings = { response: clamp(s.response, 1, 5), sleep: clamp(s.sleep, 0, 3), winLock: !!s.winLock, altF4Lock: !!s.altF4Lock, altTabLock: !!s.altTabLock, fnSwitch: !!s.fnSwitch };
+        }
+        if (Array.isArray(j.colours)) {
+          for (const [mode, c] of j.colours) {
+            if (!(Number.isInteger(mode) && c && Array.isArray(c.rgb))) continue;
+            const own = { rgb: [0, 1, 2].map((i) => clamp(c.rgb[i], 0, 255)), colorful: !!c.colorful };
+            if (c.brightness !== undefined) own.brightness = clamp(c.brightness, 1, 5);
+            if (c.speed !== undefined) own.speed = clamp(c.speed, 1, 5);
+            if (c.direction !== undefined) own.direction = clamp(c.direction, 0, 3);
+            this.colours.set(mode, own);
+          }
+        }
+        // Saved before every effect kept its own brightness, speed and direction (no perEffect mark): those three were one set for all
+        // effects, so each effect starts from the set the person had and goes its own way from there.
+        if (!j.perEffect) {
+          const shared = { brightness: this.lighting.brightness, speed: this.lighting.speed, direction: this.lighting.direction };
+          for (let mode = 0; mode < EFFECTS.length; mode++) {
+            if (mode === this.lighting.mode) continue;
+            const own = this.colours.get(mode) || { rgb: DEFAULT_LIGHTING.rgb.slice(), colorful: DEFAULT_LIGHTING.colorful };
+            this.colours.set(mode, { ...shared, ...own });
+          }
         }
         if (Array.isArray(j.confirmed)) for (const id of j.confirmed) if (typeof id === 'string') this.confirmed.add(id);
         this.softAck = j.softAck === true;
@@ -986,7 +1164,7 @@
     _save() {
       if (!this.storage) return;
       try {
-        this.storage.setItem(STORE_KEY, JSON.stringify({ lighting: this.lighting, settings: this.settings, keys: [...this.keyColors], confirmed: [...this.confirmed], softAck: this.softAck }));
+        this.storage.setItem(STORE_KEY, JSON.stringify({ lighting: this.lighting, settings: this.settings, keys: [...this.keyColors], colours: [...this.colours], confirmed: [...this.confirmed], rgbDefault: true, perEffect: true, softAck: this.softAck }));
       } catch (_) {
         /* memory full or blocked: the settings simply are not remembered */
       }
@@ -1033,12 +1211,15 @@
       return this._run('lighting', async () => {
         const s = this.lighting;
         if (this.cable) {
-          return cableResult(await this.cable.run(lightingSteps(s)), 'The keyboard accepted every step.');
+          const r = cableResult(await this.cable.run(lightingSteps(s)), 'The keyboard accepted every step.');
+          this._shown = 'lighting';
+          return r;
         }
         if (this.dongle) {
           await this.dongle.send(rgbCommitReport());
           await sleep(50);
           await this.dongle.send(rgbReport(s));
+          this._shown = 'lighting';
           return { via: 'dongle', confirmed: false, note: 'Sent over 2.4G. The dongle does not confirm lighting changes.' };
         }
         throw new MaxError('No F75 Max found.');
@@ -1051,7 +1232,9 @@
         if (!this.cable) {
           throw new MaxError(this.dongle ? 'Per-key colours need the USB-C cable. The 2.4G dongle only carries 32 bytes at a time.' : 'No F75 Max found.');
         }
-        return cableResult(await this.cable.run([...userDefinedSteps(this.lighting.brightness), ...keyColorSteps(this.keyColors)]), 'The keyboard accepted and echoed every step.');
+        const r = cableResult(await this.cable.run([...userDefinedSteps(FULL_BRIGHT), ...keyColorSteps(this.keyColors)]), 'The keyboard accepted and echoed every step.');
+        this._shown = 'keys';
+        return r;
       });
     }
 
@@ -1153,7 +1336,7 @@
      */
     factoryReset() {
       this._stopLive();
-      const before = { lighting: this.lighting, settings: this.settings, keyColors: this.keyColors };
+      const before = { lighting: this.lighting, settings: this.settings, keyColors: this.keyColors, colours: this.colours };
       const lighting = { ...DEFAULT_LIGHTING, rgb: DEFAULT_LIGHTING.rgb.slice() };
       const settings = { ...DEFAULT_SETTINGS };
       const job = this._run('reset', async () => {
@@ -1163,6 +1346,7 @@
             const r = await this.cable.run(steps);
             left.push(...((r && r.unconfirmed) || []));
           }
+          this._shown = 'lighting';
           return { ...cableResult({ unconfirmed: left }, 'The keyboard accepted every step.'), skipped: [] };
         }
         if (this.dongle) {
@@ -1171,6 +1355,7 @@
           await this.dongle.send(rgbReport(lighting));
           await sleep(50);
           await this.dongle.send(responseReport(settings));
+          this._shown = 'lighting';
           return { via: 'dongle', confirmed: false, note: 'Sent over 2.4G. The dongle does not confirm changes, and it cannot reset the per-key colours or the key locks: plug in the USB-C cable for those.', skipped: ['per-key colours', 'key locks'] };
         }
         throw new MaxError('No F75 Max found.');
@@ -1180,6 +1365,7 @@
       this.lighting = lighting;
       this.settings = settings;
       this.keyColors = new Map();
+      this.colours = new Map();
       this._save();
       this._emit('change');
       return job.then((res) => {
@@ -1201,8 +1387,8 @@
     // ------------------------------------------------------------ a live stream drawn by this app (Music rhythm)
 
     /**
-     * What a stream writes: 'keys' (USB-C: a per-key table for every picture) or 'board' (2.4G: one colour for the whole board, because
-     * the dongle's 32-byte reports cannot carry a key table), or null when no stream is running.
+     * What a stream writes: 'keys' (USB-C: a live frame with a colour for every key) or 'board' (2.4G, only when `dongleBoard` is on: one
+     * colour for the whole board), or null when no stream is running.
      */
     get liveKind() {
       return this._live ? this._live.kind : null;
@@ -1219,6 +1405,17 @@
       this._save();
     }
 
+    /**
+     * Why a stream cannot run on what is plugged in, or '' when it can. The USB-C cable carries the live frame; the 2.4G dongle does not (see
+     * the constructor), so a keyboard that is only on the dongle says to plug in the cable.
+     */
+    liveBlock() {
+      if (this.cable) return '';
+      if (this.dongle && this.dongleBoard) return '';
+      if (this.dongle) return 'Music rhythm on the F75 Max needs the USB-C cable. The 2.4G dongle cannot carry a picture of the keys, and the colour it can carry may be kept by the keyboard, so the app does not stream through it.';
+      return 'Connect the keyboard first.';
+    }
+
     /** Ends the stream after the write in flight. Nothing is sent: whatever the caller applies next is. */
     _stopLive() {
       if (!this._live) return;
@@ -1227,22 +1424,24 @@
     }
 
     /**
-     * Starts a live stream (js/music-fx.js). On the USB-C cable the keyboard is put in its per-key mode (not kept in flash) and every
-     * picture is a per-key table, written without the save step. On the 2.4G dongle there is no key table, so every picture is one
-     * lighting report (Static, one colour, the whole board). The keyboard cannot be read back, so liveStop() puts back what the app
-     * itself last sent for the lighting. Resolves { ok, error?, note? }.
+     * Starts a live stream (js/music-fx.js). On the USB-C cable the keyboard is put in live mode (begin, clock, apply: nothing is saved) and
+     * every picture is a live frame (see the constants at the top). The keyboard's own lighting and per-key table are not touched, and the
+     * keyboard cannot be read back, so liveStop() puts back what the app itself last sent. Resolves { ok, error?, note? }.
      */
     liveStart() {
+      const block = this.liveBlock();
+      if (block) return Promise.resolve({ ok: false, error: block });
       this._stopLive();
-      const live = { kind: this.cable ? 'keys' : 'board', prev: null, ready: false, delay: LIVE_MIN_MS, frames: 0, fails: 0, brightness: this.lighting.brightness };
+      const live = { kind: this.cable ? 'keys' : 'board', prev: null, sentAt: 0, ready: false, pace: 1, frames: 0, fails: 0, brightness: FULL_BRIGHT };
       this._live = live;
       this._emit('animation');
       const first = this._run('music', async () => {
         if (this._live !== live) return { via: this.link, confirmed: false, note: 'Stopped before it started.' };
         if (live.kind === 'keys') {
-          const r = await this.cable.run(userDefinedSteps(live.brightness, { save: false }), { delayMs: LIVE_MAX_MS });
+          await this.cable.liveBegin();
           live.ready = true;
-          return { ...cableResult(r, 'Music rhythm is running.'), note: 'Music rhythm is running. It is drawn by this app: it stops with Stop, or when another effect is applied.' };
+          // A live command is not acknowledged by the keyboard, so this is "sent", not "confirmed".
+          return { via: 'cable', confirmed: false, note: 'Music rhythm is running. It is drawn by this app: it stops with Stop, or when another effect is applied.' };
         }
         if (!this.dongle) throw new MaxError('No F75 Max found.');
         live.ready = true;
@@ -1255,54 +1454,53 @@
     }
 
     /**
-     * One picture. `frame.colors` maps a light number to [r, g, b] (USB-C), `frame.rgb` is the one colour of the whole board (2.4G). A
-     * picture equal to the last one is not sent. A picture the keyboard did not take makes the pause before each step longer (see
-     * LIVE_MIN_MS). Resolves { ok, skipped?, error? }; it never throws.
+     * One picture. `frame.colors` maps a light number to [r, g, b] (USB-C), `frame.rgb` is the one colour of the whole board (2.4G, only with
+     * `dongleBoard`). A picture equal to the last one is not sent again until LIVE_KEEPALIVE_MS have passed. A picture the keyboard did not
+     * take makes every pause longer (see LIVE_PAGE_MS). Resolves { ok, skipped?, error? }; it never throws.
      */
     liveFrame(frame) {
       const live = this._live;
       if (!live || !live.ready) return Promise.resolve({ ok: false, skipped: true, error: 'Music rhythm is not running.' });
       let key;
-      let steps = null;
       let report = null;
       if (live.kind === 'keys') {
-        const colors = frame.colors || new Map();
         try {
-          key = keyColorTable(colors);
-          steps = keyColorSteps(colors, { save: false });
+          key = liveFrameBytes(frame.colors || new Map());
         } catch (err) {
-          return Promise.resolve({ ok: false, error: (err && err.message) || String(err) }); // a light the table has no place for: nothing is sent
+          return Promise.resolve({ ok: false, error: (err && err.message) || String(err) }); // a light the frame has no place for: nothing is sent
         }
       } else {
         const rgb = frame.rgb || [0, 0, 0];
         key = Uint8Array.from([clamp(rgb[0], 0, 255), clamp(rgb[1], 0, 255), clamp(rgb[2], 0, 255)]);
         report = rgbReport({ mode: 1, rgb: Array.from(key), colorful: false, brightness: live.brightness, speed: 3, direction: 0 });
       }
-      if (live.prev && live.prev.length === key.length && live.prev.every((v, i) => v === key[i])) return Promise.resolve({ ok: true, skipped: true });
+      const same = live.prev && live.prev.length === key.length && live.prev.every((v, i) => v === key[i]);
+      if (same && Date.now() - live.sentAt < LIVE_KEEPALIVE_MS) return Promise.resolve({ ok: true, skipped: true });
       return this._run('music', async () => {
         if (this._live !== live) return { skipped: true }; // ended while this waited in the queue
-        if (steps) {
+        if (live.kind === 'keys') {
           if (!this.cable) throw new MaxError('The USB-C cable is gone.');
-          await this.cable.run(steps, { delayMs: live.delay, pollMs: Math.max(live.delay, 4) });
+          await this.cable.liveSend(key, live.pace);
         } else {
           if (!this.dongle) throw new MaxError('The 2.4G dongle is gone.');
           await this.dongle.send(rgbCommitReport());
           await sleep(LIVE_BOARD_GAP_MS);
           await this.dongle.send(report);
         }
-        return { via: live.kind === 'keys' ? 'cable' : 'dongle', confirmed: true };
+        return { via: live.kind === 'keys' ? 'cable' : 'dongle', confirmed: false };
       }, true, true).then((res) => {
         if (this._live === live) {
           if (res.ok) {
             if (!res.skipped) {
               live.prev = key;
+              live.sentAt = Date.now();
               live.frames++;
             }
             live.fails = 0;
           } else {
             live.prev = null; // what the keyboard shows is not known any more: the next picture is sent whole
             live.fails++;
-            live.delay = Math.min(LIVE_MAX_MS, live.delay * 2); // too fast for this keyboard: slow down
+            live.pace = Math.min(LIVE_MAX_PACE, live.pace * 2); // too fast for this keyboard: slow down
           }
         }
         return res;
@@ -1310,9 +1508,9 @@
     }
 
     /**
-     * Ends the stream. With `restore` the lighting the app last sent (what the Lighting page shows) is written again, which also takes the
-     * keyboard out of its per-key mode. The picture on the keyboard is not read back, so its per-key colours are not restored: Apply on
-     * the Per-key page writes them again. Resolves { ok, error? }.
+     * Ends the stream. With `restore` the keyboard shows what it showed before: its per-key colours when the app last put those on it (the
+     * live frames never touched the table, so only the mode is written again), otherwise the lighting the Lighting page shows. Both take the
+     * keyboard out of live mode. Resolves { ok, error? }.
      */
     liveStop({ restore = true } = {}) {
       const live = this._live;
@@ -1321,6 +1519,13 @@
         this._emit('animation');
       }
       if (!live || !restore || !this.present) return Promise.resolve({ ok: true, skipped: true });
+      if (this._shown === 'keys' && this.cable) {
+        return this._run('per-key colours', async () => {
+          const r = cableResult(await this.cable.run(userDefinedSteps(FULL_BRIGHT)), 'The keyboard shows its per-key colours again.');
+          this._shown = 'keys';
+          return r;
+        });
+      }
       return this.applyLighting();
     }
 
@@ -1341,7 +1546,8 @@
 
   return {
     IDS, EFFECTS, effect, DIRECTIONS, SLEEP, RESPONSE_NOTES, DEFAULT_LIGHTING, DEFAULT_SETTINGS, KEYS, keyLayout, labelOf,
-    PACKET, REPORT, USER_DEFINED, KEY_PACKETS,
+    PACKET, REPORT, USER_DEFINED, KEY_PACKETS, LIVE_FRAME, LIVE_PAGES,
+    liveLeds, liveFrameBytes, liveClockPage, liveBeginPackets,
     lightingSteps, userDefinedSteps, keyColorTable, keyColorSteps, keyMapTable, keyMapSteps, settingsSteps, screenSteps, screenReach, REACH_TEXT, accepted,
     rgbCommitReport, rgbReport, responseReport, batteryQuery, parseBattery, withChecksum,
     CableLink, DisplayLink, DongleLink, DemoCableLink, DemoDongleLink, MaxSession, MaxError,

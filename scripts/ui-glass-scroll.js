@@ -152,7 +152,7 @@ async function progressBar(browserPage) {
   for (const f of [0, 0.32, 0.93, 1]) {
     await p.evaluate((f) => window.__upd.progress({ received: f * 120 * 1048576, total: 120 * 1048576 }), f);
     const r = await settled(read, { until: (x) => Math.abs(x.fill.width - x.bar.width * f) < 1.5 }); // the fill moves over 0.25 s, plus however long a frame takes
-    assert.ok(r.shown && r.glass, `at ${f}: the bar is a glass tube`);
+    assert.ok(r.shown && !r.glass, `at ${f}: the bar is the flat iOS bar, not a glass tube`);
     assert.ok(!r.knob, `at ${f}: no knob on the bar (it is not a slider)`);
     assert.strictEqual(Number(r.pf), f);
     assert.ok(Math.abs(r.fill.width - r.bar.width * f) < 1.5, `at ${f}: the fill is ${f * 100}% of the bar (${r.fill.width.toFixed(1)} of ${r.bar.width.toFixed(1)} px)`);

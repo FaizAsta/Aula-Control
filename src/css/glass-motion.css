@@ -80,14 +80,6 @@ html.glass[data-theme="light"] .ag-lit {
   background: radial-gradient(circle var(--lr, 90px) at var(--lx, 50%) var(--ly, 50%), rgb(255 255 255 / 0.7), rgb(255 255 255 / 0.28) 46%, rgb(255 255 255 / 0) 100%);
 }
 
-/* Thumbs and switches: the same springs, so a lens swells and settles like the rest. */
-html.glass .switch i {
-  transition: transform var(--ag-t-bouncy) var(--ag-spring-bouncy), width var(--ag-t-snappy) var(--ag-spring-snappy), background 0.25s, box-shadow 0.25s;
-}
-html.glass .range-lens {
-  transition: scale var(--ag-t-wobble) var(--ag-spring-wobble), background 0.3s, box-shadow 0.3s; /* translate is moved every frame by js/glass.js (a transition on it would lag behind) */
-}
-
 /* ----------------------------------------------------------------------- the tab pill: a drop of glass
    The pill and the highlight of every segmented control are placed with translate (not transform), because the
    scale property is applied after transform and would stretch the distance too. js/glass-motion.js writes --lv, how

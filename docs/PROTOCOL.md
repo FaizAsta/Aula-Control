@@ -63,6 +63,8 @@ AULA built its keyboards on four different chips, so the app speaks four protoco
 | `0x72` | cable | screen header | app | write | Announce a picture for the screen: the slot and the number of 4096-byte chunks (bytes 8..9, little endian). |
 | `0x02` | cable | apply | app | write | Make what was just sent take effect. Also the screen commit after the picture chunks. |
 | `0xf0` | cable | save | app | write | Keep the change in flash memory so it survives power-off. |
+| `0x28` | cable | clock header | app | write | Music rhythm, once at the start: announces one page that holds the clock (00 01 5a, year since 2000, month, day, hour, minute, second, 00, weekday with Sunday 0, AA 55 at the end). Begin (04 18) goes before it and apply (04 02) after it, and none of the answers is checked. The keyboard clock is set to the computer's time. |
+| `0x20` | cable | live frame | app | write | Music rhythm, for every picture: announces 8 pages (byte 8), which are one 512-byte frame of 4-byte records "index r g b", one per light in a fixed order (Esc first, then the arrows 99, 100 and 102 last, after the two lights 97 and 98), zero-padded. Apply (04 02) goes after the pages. Nothing is saved and the pages are not echoed. The command is the one the VitalyArt F75 Max driver uses for music lighting. |
 | `0x05` | dongle | lighting report | app | write | Byte 1 = 10, byte 3 mode, 4..6 RGB, 11 colourful, 12 brightness, 13 speed, 14 direction, 17..18 AA 55. |
 | `0x07` | dongle | response report | app | write | Fn switch (byte 8), sleep 0..3 (byte 9), response time 1..5 (byte 11). |
 | `0x0f` | dongle | lighting commit | app | write | Commit after a lighting report. |

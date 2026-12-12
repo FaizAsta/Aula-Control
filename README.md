@@ -45,16 +45,16 @@
 
 <div align="center">
 
-<a href="https://faizasta.github.io/Aula-F75-software/"><img src="docs/banner.png" width="800" alt="Aula Control"></a>
+<a href="https://faizasta.github.io/Aula-Control/"><img src="docs/banner.png" width="800" alt="Aula Control"></a>
 
 # Aula Control
 
 **An unofficial Windows and Linux app for AULA F75 keyboards.**<br>
 Battery, lighting effects, per-key RGB and a live preview.
 
-[![Website](https://img.shields.io/badge/WEBSITE-OPEN-0053f1?style=for-the-badge&logo=googlechrome&logoColor=white&labelColor=14161f)](https://faizasta.github.io/Aula-F75-software/)
-[![Version](https://img.shields.io/github/v/release/FaizAsta/Aula-F75-software?style=for-the-badge&label=VERSION&logo=github&logoColor=white&labelColor=14161f&color=0053f1)](../../releases)
-[![Downloads](https://img.shields.io/github/downloads/FaizAsta/Aula-F75-software/total?style=for-the-badge&label=DOWNLOADS&logo=github&logoColor=white&labelColor=14161f&color=22c55e)](../../releases)
+[![Website](https://img.shields.io/badge/WEBSITE-OPEN-0053f1?style=for-the-badge&logo=googlechrome&logoColor=white&labelColor=14161f)](https://faizasta.github.io/Aula-Control/)
+[![Version](https://img.shields.io/github/v/release/FaizAsta/Aula-Control?style=for-the-badge&label=VERSION&logo=github&logoColor=white&labelColor=14161f&color=0053f1)](../../releases)
+[![Downloads](https://img.shields.io/github/downloads/FaizAsta/Aula-Control/total?style=for-the-badge&label=DOWNLOADS&logo=github&logoColor=white&labelColor=14161f&color=22c55e)](../../releases)
 [![Platform](https://img.shields.io/badge/PLATFORM-WINDOWS%20%7C%20LINUX-0078d4?style=for-the-badge&logo=linux&logoColor=white&labelColor=14161f)](#download)
 [![Discord](https://img.shields.io/badge/DISCORD-JOIN%20THE%20SERVER-5865F2?style=for-the-badge&logo=discord&logoColor=white&labelColor=14161f)](https://discord.gg/BdeQygyRwN)
 
@@ -64,7 +64,8 @@ Battery, lighting effects, per-key RGB and a live preview.
 
 ## New: Liquid glass UI
 
-- Panels, buttons, sliders and switches become glass that blurs the picture behind them. **Classic** is still the default.
+- Panels and buttons become glass that blurs the picture behind them. **Classic** is still the default.
+- Sliders and switches are liquid glass in both styles: a white thumb that turns into a clear lens while you hold it (ported from [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass), Apache 2.0, see `src/js/lg-switch-LICENSE.txt`). They need WebGL; without it you get the plain slider.
 - Looks best with a background picture (Settings > Theme).
 - On an older computer, set **Refraction** to 0 under **Customise** for much lighter glass. Switch back to **Classic** there any time.
 - **Edge shape** under **Customise**: **Circle** (soft, round bend, the default) or **Squircle** (flat middle, bend packed against the edge).
@@ -85,15 +86,16 @@ Battery, lighting effects, per-key RGB and a live preview.
 ## Music rhythm
 
 - **Lighting > Custom > Music rhythm** makes the keys follow the sound the computer is playing.
-- **Every model**, on the USB-C cable or the 2.4G dongle. The F75, F75 Pro and F87 use the keyboard's live mode. The F75 HE and F75 Max have no live mode, so the app draws it for them (see below).
+- **Every model** on the USB-C cable; the F75, F75 Pro, F87 and F75 HE also on the 2.4G dongle. The F75, F75 Pro and F87 use the keyboard's live mode. The F75 Max has its own live-frame command, which the app uses. The F75 HE has no live mode, so the app draws it for it (see below).
 - **Windows:** system sound only, never the microphone. On Linux pick the input that starts with "Monitor of".
-- **Effect:** Audio dance - soft. Pick its picture on the left; Gain factor, Smoothness, the colour picker (seven editable swatches, and the rainbow is ColorFull) and Start / Stop are in the right-hand column, where Brightness, Speed and Colour are for the other effects.
+- **Effect:** Audio dance - soft. Pick its picture on the left; Brightness, Gain factor, Smoothness, the colour picker (seven editable swatches, and the rainbow is ColorFull) and Start / Stop are in the right-hand column, where Brightness, Speed and Colour are for the other effects.
 - **F75, F75 Pro, F87:** uses the keyboard's live mode, so nothing is saved on it. The dongle runs at about 14 frames a second and uses more battery.
-- **F75 HE:** the app writes the per-key table, only the pages that changed, on the cable or the dongle. It reads the keyboard's lighting and key colours first and writes them back when you press Stop.
-- **F75 Max, USB-C cable:** every key follows the sound. The app puts the keyboard in its per-key mode and writes the table without the save step, so nothing is kept in flash. Every step is still acknowledged by the keyboard; if one is not, the stream slows down. When you press Stop the Lighting page's effect is written back (the Max cannot be read, so its per-key colours need **Apply** again).
-- **F75 Max, 2.4G dongle:** the dongle cannot carry a key table, so the whole board pulses to the sound in one colour (Static, following the chosen colour or the rainbow).
-- **F75 HE and F75 Max** are drawn by this app, not by the keyboard: it stops when you press Stop, the keyboard is unplugged, or you apply another effect. If the app is closed while it runs, the keyboard keeps its last picture until you apply a lighting from the app. The first time on a real keyboard the app asks you to say go on. It is not known whether these keyboards keep every update in their permanent memory.
-- New and untested on a real keyboard. On the F75 Max the USB-C speed is the part to watch: it starts with short pauses between steps and lengthens them if the keyboard falls behind.
+- **F75 HE:** the app writes the per-key table, only the pages that changed, on the cable or the dongle. It reads the keyboard's lighting and key colours first and writes them back when you press Stop. The keyboard acknowledges every page, so what limits the speed is how many pages a picture changes. The HE therefore draws bars of whole rows and a rainbow that stays put, which writes about 45% fewer pages on the cable (65% on the dongle) than the glowing, drifting picture the other models get. While it runs the keyboard is set to its top brightness so the card's own **Brightness** slider sets the strength (the Lighting page's level is hidden while the card shows); your own level is written back on Stop.
+- **F75 Max, USB-C cable:** every key follows the sound, at about 15 to 20 frames a second. The app sends the keyboard's own live frame (one colour for each light, 512 bytes, then apply), the same command the VitalyArt F75 Max driver uses for its music lighting. Nothing is saved and the per-key table is not written, so the keyboard no longer goes dark between pictures (the earlier version rewrote the whole table for every picture, which blinked). When you press Stop the keyboard shows what the app last put on it: its per-key colours if you applied those, otherwise the Lighting page's effect (the Max cannot be read).
+- **F75 Max, 2.4G dongle:** not streamed. The dongle carries no key picture, only a lighting colour the keyboard may keep in its memory, so a stream through it could wear it. The card says to plug in the USB-C cable.
+- **Light on the computer:** the keyboard picture and the small meter in the app are only redrawn while the window is on screen. Minimised or in the tray, the app still sends every frame to the keyboard but draws nothing, so the effect can run in the background without loading the PC.
+- **F75 HE and F75 Max** are drawn by this app, not by the keyboard: it stops when you press Stop, the keyboard is unplugged, or you apply another effect. If the app is closed while it runs, the keyboard keeps its last picture until you apply a lighting from the app. The first time on a real keyboard the app asks you to say go on. On the F75 HE it is not known whether the keyboard keeps every update in its permanent memory.
+- The F75 Max's live frame follows the VitalyArt driver byte for byte and is tested against a simulated keyboard; the F75 HE path is tested only against a simulated keyboard, and its speed gain is measured as pages written per picture, not on a real keyboard (a recording of a real HE showed about 5 pictures a second before the change). If either does not behave on your keyboard, tell me what you saw. On the F75 Max the USB-C speed is the part to watch: the pauses between writes start at the vendor driver's and lengthen (up to four times) if a picture fails.
 
 ## Per-key: paint from a picture
 
@@ -158,7 +160,7 @@ No keyboard? Try the demo: click the Aula logo, choose **Demo keyboards**, then 
 | :-- | :-: | :-: | :-: | :-: | :-: |
 | Lighting effects (15; 20 on the F75 Max, 19 on the F75 HE) | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Per-key RGB | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Music rhythm (USB-C cable or 2.4G dongle; on the F75 Max dongle the whole board pulses) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Music rhythm (USB-C cable; the 2.4G dongle too, except on the F75 Max) | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Live preview of your model | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Battery level | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Key assignment (experimental) | ✅ | ✅ | ✅ | ✅ | ✅ |

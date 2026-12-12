@@ -25,7 +25,7 @@ async function session(devices, storage) {
 // ------------------------------------------------------------------ golden bytes: USB-C
 
 test('lighting: Wave, 6E7BFF, brightness 4, speed 3, direction Right, one colour', () => {
-  const steps = M.lightingSteps(M.DEFAULT_LIGHTING);
+  const steps = M.lightingSteps({ ...M.DEFAULT_LIGHTING, colorful: false });
   assert.deepEqual(steps.map((s) => s.name), ['begin', 'select lighting', 'lighting', 'apply', 'save']);
   assert.deepEqual(steps.map((s) => s.kind), ['ack', 'ack', 'send', 'ack', 'send']);
   assert.deepEqual(nonZero(steps[0].bytes), [[0, 4], [1, 0x18]]);
@@ -176,7 +176,7 @@ test('cable: per-key colours switch to the user-defined mode, then write the tab
   const r = await s.applyKeyColors();
   assert.equal(r.ok, true, r.error);
   assert.deepEqual(cable.ops(), ['18', '13', 'data', '02', 'f0', '18', '23', ...new Array(9).fill('data'), '02', 'f0']);
-  assert.deepEqual(nonZero(cable.sent[2]), [[0, 0x80], [9, 3], [14, 0xaa], [15, 0x55]]);
+  assert.deepEqual(nonZero(cable.sent[2]), [[0, 0x80], [9, 5], [14, 0xaa], [15, 0x55]]);
   assert.deepEqual(bytes(cable.sent[7].slice(4, 8)), [1, 200, 100, 50], 'Esc in the first table packet');
   // A keyboard that garbles a data packet is caught.
   const bad = new FakeCable({ badEcho: true });
@@ -461,4 +461,119 @@ test('cable: a read that fails for a moment right after a command is asked again
   const r2 = await s2.applyLighting();
   assert.equal(r2.ok, false);
   assert.match(r2.error, /USB-C link failed during “begin”/);
+});
+
+test('lighting is multicolour by default, once for older saves, and a picked colour is then kept', () => {
+  assert.equal(M.DEFAULT_LIGHTING.colorful, true);
+  let kept = JSON.stringify({ lighting: { mode: 1, colorful: false } });
+  const storage = { getItem: () => kept, setItem: (k, v) => { kept = v; } };
+  const s = new M.MaxSession({ storage });
+  assert.equal(s.lighting.colorful, true);
+  s.setLighting({ colorful: false });
+  assert.equal(new M.MaxSession({ storage }).lighting.colorful, false);
+});
+
+test('every effect keeps its own colour, across restarts too', () => {
+  let kept = null;
+  const storage = { getItem: () => kept, setItem: (k, v) => { kept = v; } };
+  const s = new M.MaxSession({ storage });
+  s.setLighting({ mode: 1, rgb: [255, 0, 0], colorful: false });
+  s.setLighting({ mode: 2 });
+  assert.equal(s.lighting.colorful, true, 'an untouched effect has the default');
+  s.setLighting({ rgb: [0, 255, 0], colorful: false });
+  const t = new M.MaxSession({ storage });
+  t.setLighting({ mode: 1 });
+  assert.deepEqual([t.lighting.rgb, t.lighting.colorful], [[255, 0, 0], false]);
+  assert.deepEqual(t.colourOf(2).rgb, [0, 255, 0]);
+});
+
+// ------------------------------------------------------------------ per-effect brightness, speed and direction
+
+test('every effect keeps its own brightness, speed and direction, across restarts too', () => {
+  let kept = null;
+  const storage = { getItem: () => kept, setItem: (k, v) => { kept = v; } };
+  const s = new M.MaxSession({ storage });
+  s.setLighting({ mode: 10, brightness: 5, speed: 1, direction: 2 }); // Wave
+  s.setLighting({ mode: 7, brightness: 2, speed: 5 }); // Breathing
+  assert.deepEqual([s.lighting.brightness, s.lighting.speed], [2, 5]);
+  assert.equal(s.lighting.direction, M.DEFAULT_LIGHTING.direction, 'Breathing never had a direction: the default, not Wave\'s Left');
+  s.setLighting({ mode: 10 });
+  assert.deepEqual([s.lighting.brightness, s.lighting.speed, s.lighting.direction], [5, 1, 2], 'Wave is as it was left');
+  s.setLighting({ mode: 7 });
+  assert.deepEqual([s.lighting.brightness, s.lighting.speed], [2, 5], 'and so is Breathing');
+
+  const t = new M.MaxSession({ storage });
+  assert.deepEqual(t.ownOf(10), { rgb: M.DEFAULT_LIGHTING.rgb, colorful: true, brightness: 5, speed: 1, direction: 2 });
+  assert.deepEqual([t.ownOf(7).brightness, t.ownOf(7).speed], [2, 5]);
+  t.setLighting({ mode: 10 });
+  assert.deepEqual([t.lighting.brightness, t.lighting.speed, t.lighting.direction], [5, 1, 2]);
+});
+
+test('changing one effect\'s brightness, speed or direction does not touch another effect\'s', () => {
+  const s = new M.MaxSession({ storage: memoryStorage() });
+  s.setLighting({ mode: 4 });
+  s.setLighting({ mode: 8 });
+  s.setLighting({ brightness: 1, speed: 5, direction: 3 }); // Spectrum cycle
+  assert.deepEqual([s.ownOf(4).brightness, s.ownOf(4).speed, s.ownOf(4).direction], [4, 3, 0], 'Glitter keeps the defaults');
+  s.setLighting({ mode: 4 });
+  s.setLighting({ brightness: 5 });
+  assert.deepEqual([s.ownOf(8).brightness, s.ownOf(8).speed, s.ownOf(8).direction], [1, 5, 3], 'Spectrum cycle is unchanged');
+  assert.equal(s.ownOf(4).brightness, 5);
+});
+
+test('an effect chosen with a value in the same call uses that value, and keeps it', () => {
+  const s = new M.MaxSession({ storage: memoryStorage() });
+  s.setLighting({ mode: 12, speed: 2 });
+  assert.equal(s.lighting.speed, 2);
+  s.setLighting({ mode: 1 });
+  s.setLighting({ mode: 12 });
+  assert.equal(s.lighting.speed, 2);
+});
+
+test('an app saved before effects kept their own values starts every effect from the set the person had', () => {
+  // The old shape: one lighting block (Wave, brightness 2, speed 5, direction Up), a colour kept for Breathing, no perEffect mark.
+  const old = { lighting: { mode: 10, rgb: [1, 2, 3], colorful: false, brightness: 2, speed: 5, direction: 3 }, colours: [[7, { rgb: [9, 8, 7], colorful: false }]], rgbDefault: true };
+  const storage = { getItem: () => JSON.stringify(old), setItem: () => {} };
+  const s = new M.MaxSession({ storage });
+  assert.deepEqual([s.lighting.brightness, s.lighting.speed, s.lighting.direction], [2, 5, 3]);
+  const b = s.ownOf(7);
+  assert.deepEqual([b.rgb, b.colorful, b.brightness, b.speed, b.direction], [[9, 8, 7], false, 2, 5, 3], 'its colour is kept and it takes the set the person had');
+  for (const mode of [0, 1, 4, 19]) assert.deepEqual([s.ownOf(mode).brightness, s.ownOf(mode).speed, s.ownOf(mode).direction], [2, 5, 3], `mode ${mode}`);
+  s.setLighting({ mode: 7, brightness: 4 });
+  assert.equal(s.ownOf(10).brightness, 2, 'from here on they are separate');
+});
+
+test('cable: applying an effect writes that effect\'s own brightness, speed and direction', async () => {
+  const cable = new FakeCable();
+  const s = await session([cable], memoryStorage());
+  s.setLighting({ mode: 5, brightness: 1, speed: 2, direction: 1 }); // Rain
+  s.setLighting({ mode: 10, brightness: 5, speed: 4, direction: 3 }); // Wave
+  s.setLighting({ mode: 5 });
+  const r = await s.applyLighting();
+  assert.equal(r.ok, true, r.error);
+  const p = cable.sent[2];
+  assert.deepEqual([p[0], p[9], p[10], p[11]], [5, 1, 2, 1]);
+});
+
+test('reset puts every effect back to the defaults', async () => {
+  const cable = new FakeCable();
+  const s = await session([cable], memoryStorage());
+  s.setLighting({ mode: 5, brightness: 1, speed: 5, direction: 2 });
+  s.setLighting({ mode: 10 });
+  const r = await s.factoryReset();
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual([s.ownOf(5).brightness, s.ownOf(5).speed, s.ownOf(5).direction], [M.DEFAULT_LIGHTING.brightness, M.DEFAULT_LIGHTING.speed, M.DEFAULT_LIGHTING.direction]);
+});
+
+test('the demo keeps its own per-effect values and the real ones are back afterwards', async () => {
+  const storage = memoryStorage();
+  const s = new M.MaxSession({ hid: { getDevices: async () => [] }, storage, delayMs: 0 });
+  s.setLighting({ mode: 3, brightness: 5, speed: 1 });
+  s.setLighting({ mode: 6 });
+  await s.enterDemo();
+  s.setLighting({ mode: 3 });
+  assert.deepEqual([s.lighting.brightness, s.lighting.speed], [M.DEFAULT_LIGHTING.brightness, M.DEFAULT_LIGHTING.speed], 'the demo does not see the real ones');
+  await s.leaveDemo();
+  s.setLighting({ mode: 3 });
+  assert.deepEqual([s.lighting.brightness, s.lighting.speed], [5, 1]);
 });

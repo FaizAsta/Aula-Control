@@ -1855,6 +1855,8 @@
   function paintOpacity(op) {
     $('#appBg').style.setProperty('--bg-opacity', String(op));
     $('#appBgVideo').style.setProperty('--bg-opacity', String(op)); // the video is a layer of its own, so it needs the value too
+    document.documentElement.style.setProperty('--ag-bgop', String(op)); // Liquid glass reads it to give the words a halo on a strong picture (js/glass.js, css/glass-legible.css)
+    if (G && G.syncLegible) G.syncLegible();
     const rng = $('#bgOpacity');
     const pct = Math.round(op * 100);
     if (+rng.value !== pct) rng.value = pct;
@@ -3489,7 +3491,7 @@
     });
   }
 
-  window.aulaApp = { session, view, prefs, setTab, setDemo, startDemo, ownModel, modelFor, toast, keys: KUI, max: MXU, langOwed, langStart, chooseLang, styleOwed, styleStart, chooseStyle, styleOptions, previewBg, theme: () => (T ? T.resolved() : 'dark') };
+  window.aulaApp = { session, view, prefs, shown: () => windowShown && !document.hidden, setTab, setDemo, startDemo, ownModel, modelFor, toast, keys: KUI, max: MXU, langOwed, langStart, chooseLang, styleOwed, styleStart, chooseStyle, styleOptions, previewBg, theme: () => (T ? T.resolved() : 'dark') };
 
   // Preview mode (see PV above): follow the page around this one, and say when the picture is worth showing.
   if (PV) {
