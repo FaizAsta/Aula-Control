@@ -163,6 +163,24 @@ header::before{background:rgb(255 255 255/.86)}
 section{scroll-margin-top:-144px}
 @media(max-width:860px){section{scroll-margin-top:-96px}}
 @media(max-width:360px){nav a{padding:8px 7px;font-size:.8rem}}
+
+/* Download list: every version, each file a direct download */
+.vh{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-top:48px}.vh h3{margin:0;font-size:1.3rem}
+.rf{display:flex;gap:8px}.rf button{padding:8px 16px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--mut);font:500 .92rem var(--font);cursor:pointer}
+.rf button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.rel{background:var(--card);border-radius:18px;margin-top:12px;padding:0 22px}
+.rel>summary{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;padding:17px 0;cursor:pointer;font-weight:600;list-style:none}
+.rel>summary::-webkit-details-marker{display:none}
+.rel>summary::after{content:"";margin-left:auto;width:8px;height:8px;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:rotate(45deg)}
+.rel[open]>summary::after{transform:rotate(-135deg)}
+.rel time{color:var(--mut);font-weight:400;font-size:.9rem}
+.tg{font:600 .72rem var(--font);padding:3px 9px;border-radius:99px;background:var(--soft);color:var(--mut)}.tg.new{background:var(--acc);color:#fff}
+.fg{padding:2px 0 14px}.fg h4{margin:0 0 4px;font-size:.78rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--mut)}
+.fg ul{list-style:none;margin:0;padding:0}.fg li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}.fg li:first-child{border-top:0}
+.dl{display:inline-flex;align-items:center;gap:8px;color:var(--acc);font-weight:500;text-decoration:none;overflow-wrap:anywhere}.dl:hover{text-decoration:underline}.dl svg{width:16px;height:16px;flex:none}
+.fg em{font-style:normal;color:var(--mut);font-size:.88rem;white-space:nowrap}
+.oth>summary{cursor:pointer;color:var(--mut);font-size:.88rem;padding:4px 0}
+.gh{display:block;padding:0 0 18px;font-size:.9rem;color:var(--mut)}
 </style>
 </head>
 <body>
@@ -192,19 +210,21 @@ section{scroll-margin-top:-144px}
 </div></section>
 <section id="download"><div class="w narrow">
   <h2>Install</h2>
-  <p class="lead">Everything is on the <a href="https://github.com/FaizAsta/Aula-Control/releases">Releases page</a>.</p>
+  <p class="lead">Every download button starts the download straight away. Every version is listed below.</p>
   <div class="tabs"><button type="button" data-t="win" aria-pressed="true">Windows</button><button type="button" data-t="lin" aria-pressed="false">Linux (untested)</button></div>
   <div class="panel" id="win"><ol>
-          <li>Download <code>Aula-Control-Setup.exe</code> and run it. No admin rights needed. Or take <code>Aula-Control-Portable.exe</code>, which needs no install.</li>
+          <li>Download <a data-asset="Aula-Control-Setup.exe" href="https://github.com/FaizAsta/Aula-Control/releases"><code>Aula-Control-Setup.exe</code></a> and run it. No admin rights needed. Or take <a data-asset="Aula-Control-Portable.exe" href="https://github.com/FaizAsta/Aula-Control/releases"><code>Aula-Control-Portable.exe</code></a>, which needs no install.</li>
           <li>If Windows warns about an unknown publisher (the app is not code-signed), choose <b>More info</b>, then <b>Run anyway</b>.</li>
           <li>Close AULA’s official driver. Only one program can use the keyboard at a time.</li>
           <li>Plug in the 2.4G dongle or USB-C cable, press <b>Start</b> and pick your keyboard.</li>
         </ol></div><div class="panel" id="lin" hidden><ol>
-          <li><b>Ubuntu, Debian, Mint, Pop!_OS:</b> download <code>Aula-Control-amd64.deb</code>, double-click it and press Install. Then unplug and plug the keyboard once.</li>
-          <li><b>Any other distro:</b> download <code>Aula-Control-x86_64.AppImage</code>, allow it to run as a program, then double-click it.</li>
-          <li>The AppImage cannot set up keyboard access itself. Download <code>99-aula-control.rules</code> from the same release, run this, then replug the keyboard:
+          <li><b>Ubuntu, Debian, Mint, Pop!_OS:</b> download <a data-asset="Aula-Control-amd64.deb" href="https://github.com/FaizAsta/Aula-Control/releases"><code>Aula-Control-amd64.deb</code></a>, double-click it and press Install. Then unplug and plug the keyboard once.</li>
+          <li><b>Any other distro:</b> download <a data-asset="Aula-Control-x86_64.AppImage" href="https://github.com/FaizAsta/Aula-Control/releases"><code>Aula-Control-x86_64.AppImage</code></a>, allow it to run as a program, then double-click it.</li>
+          <li>The AppImage cannot set up keyboard access itself. Download <a data-asset="99-aula-control.rules" href="https://github.com/FaizAsta/Aula-Control/releases"><code>99-aula-control.rules</code></a> from the same release, run this, then replug the keyboard:
             <div class="cmd"><pre>sudo cp 99-aula-control.rules /etc/udev/rules.d/ &amp;&amp; sudo udevadm control --reload-rules &amp;&amp; sudo udevadm trigger</pre><button class="copy" type="button">Copy</button></div></li>
         </ol></div>
+  <div class="vh"><h3>All downloads</h3><div class="rf" role="group" aria-label="Filter versions"><button type="button" data-f="all" aria-pressed="true">All versions</button><button type="button" data-f="stable" aria-pressed="false">Stable only</button></div></div>
+  <div id="rels" aria-live="polite"><p class="note" id="relsMsg">Loading versions…</p><noscript><p class="note">Turn on JavaScript to see every version here, or open the <a href="https://github.com/FaizAsta/Aula-Control/releases">Releases page</a>.</p></noscript></div>
   <p class="note"><b>No keyboard?</b> Press Start, open <b>Demo keyboards</b> and pick a demo F75, F75 Max or F75 HE. <b>Stuck?</b> Open Settings, Connection help and save a log, then ask on <a href="https://discord.gg/BdeQygyRwN">Discord</a>. The red low-battery light only works while the app is running, so turn on Start with Windows if you want it always on.</p>
   <div class="cta"><h2>Try it with your keyboard</h2><div class="btns"><a class="btn p" data-dl href="https://github.com/FaizAsta/Aula-Control/releases">Download</a><a class="btn" href="https://discord.gg/BdeQygyRwN">Join the Discord</a></div></div>
   <p class="note">Made for myself, shared for anyone. I built this because AULA’s official software is hard to use. It was made with the help of AI, it is free, and you use it at your own risk. It has been tested on the AULA F75, F75 Pro, F75 Max and F75 HE. The F87 is untested. Not affiliated with AULA.</p>
@@ -831,6 +851,61 @@ tabs.forEach(b=>b.onclick=()=>tabs.forEach(t=>{t.setAttribute('aria-pressed',t==
 document.querySelectorAll('img[src^="screenshots/"]').forEach(function(i){var done=false;
   function fix(){if(done)return;done=true;var u='https://faizasta.github.io/Aula-Control/'+i.getAttribute('src'),a=i.closest('a');i.src=u;if(a)a.href=u}
   i.addEventListener('error',fix);if(i.complete&&!i.naturalWidth)fix()});
+</script>
+<script>
+/* Download buttons and the list of every version. Reads this project's public GitHub releases, so a new release shows up here with no edit to this page. */
+(function(){
+var REPO='FaizAsta/Aula-Control',PAGE='https://github.com/'+REPO+'/releases',API='https://api.github.com/repos/'+REPO+'/releases?per_page=100',KEY='aula-releases',TTL=600000;
+var $=function(s){return[].slice.call(document.querySelectorAll(s))};
+var box=document.getElementById('rels'),fb=$('.rf button'),list=[],stable=false;
+var ICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>';
+var esc=function(s){return String(s).replace(/[&<>"']/g,function(c){return'&#'+c.charCodeAt(0)+';'})};
+var ok=function(u){return/^https:\/\/github\.com\//.test(u)};
+var ver=function(t){return String(t).replace(/^v/i,'')};
+var size=function(b){return b>=1048576?(b/1048576).toFixed(1)+' MB':Math.max(1,Math.round(b/1024))+' KB'};
+var day=function(d){try{return new Date(d).toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'})}catch(e){return''}};
+var ORDER=['Aula-Control-Setup.exe','Aula-Control-Portable.exe','Aula-Control-amd64.deb','Aula-Control-x86_64.AppImage','99-aula-control.rules'];
+var rank=function(n){var i=ORDER.indexOf(n);return i<0?99:i};
+var kind=function(n){return/\.exe$/i.test(n)?'win':/\.(AppImage|deb|rules)$/i.test(n)?'lin':'oth'};
+var newest=function(){return list.filter(function(r){return!r.pre})[0]};
+
+function load(){
+  try{var c=JSON.parse(sessionStorage.getItem(KEY));if(c&&Date.now()-c.t<TTL&&c.d&&c.d.length)return Promise.resolve(c.d)}catch(e){}
+  return fetch(API,{headers:{Accept:'application/vnd.github+json'}}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}).then(function(j){
+    var d=j.filter(function(r){return!r.draft}).map(function(r){return{tag:r.tag_name,pre:!!r.prerelease,date:r.published_at,url:r.html_url,
+      assets:(r.assets||[]).filter(function(a){return ok(a.browser_download_url)}).map(function(a){return{n:a.name,u:a.browser_download_url,s:a.size}})}});
+    d.sort(function(a,b){return new Date(b.date)-new Date(a.date)});
+    try{sessionStorage.setItem(KEY,JSON.stringify({t:Date.now(),d:d}))}catch(e){}
+    return d})}
+
+function li(a){return'<li><a class="dl" href="'+esc(a.u)+'" download>'+ICON+'<span>'+esc(a.n)+'</span></a><em>'+size(a.s)+'</em></li>'}
+function grp(t,a){return a.length?'<div class="fg"><h4>'+t+'</h4><ul>'+a.map(li).join('')+'</ul></div>':''}
+function rel(r,i,top){
+  var a=r.assets.slice().sort(function(x,y){return rank(x.n)-rank(y.n)||(x.n<y.n?-1:1)}),
+      by=function(k){return a.filter(function(x){return kind(x.n)===k})},o=by('oth');
+  return'<details class="rel"'+(i===0?' open':'')+'><summary><b>'+esc(ver(r.tag))+'</b>'
+    +(r===top?'<span class="tg new">Latest</span>':'')+(r.pre?'<span class="tg">Pre-release</span>':'')
+    +'<time datetime="'+esc(r.date||'')+'">'+day(r.date)+'</time></summary>'
+    +(a.length?grp('Windows',by('win'))+grp('Linux',by('lin'))+(o.length?'<div class="fg"><details class="oth"><summary>Update files ('+o.length+')</summary><ul>'+o.map(li).join('')+'</ul></details></div>':''):'<p class="note">No files are attached to this version.</p>')
+    +(ok(r.url)?'<a class="gh" href="'+esc(r.url)+'">Release notes on GitHub</a>':'')+'</details>'}
+function paint(){
+  var v=stable?list.filter(function(r){return!r.pre}):list,top=newest();
+  box.innerHTML=v.length?v.map(function(r,i){return rel(r,i,top)}).join(''):'<p class="note">'+(list.length?'There is no stable version yet. Choose “All versions” to see the betas.':'No versions found.')+'</p>'}
+
+function os(){var u=navigator.userAgent||'';if(/Android|iPhone|iPad|iPod|CrOS/i.test(u))return'';if(/Windows/i.test(u))return'win';if(/Linux|X11/i.test(u))return/Ubuntu|Debian/i.test(u)?'deb':'lin';return''}
+function wire(){
+  var n=newest()||list[0];if(!n)return;
+  var f=function(re){return n.assets.filter(function(a){return re.test(a.n)})[0]},o=os(),
+      a=o==='win'?f(/Setup\.exe$/i):o==='deb'?(f(/\.deb$/i)||f(/\.AppImage$/i)):o==='lin'?f(/\.AppImage$/i):null;
+  $('[data-dl]').forEach(function(b){if(a){b.href=a.u;b.setAttribute('download','');b.textContent='Download for '+(o==='win'?'Windows':'Linux')}else b.href='#download'});
+  var s=document.querySelector('.hero .small');
+  if(s)s.textContent='Version '+ver(n.tag)+(n.pre?' (pre-release)':'')+(a?' · '+size(a.s):'')+' · Windows 10 and 11, and 64-bit Linux';
+  $('a[data-asset]').forEach(function(l){var m=n.assets.filter(function(x){return x.n===l.dataset.asset})[0];if(m){l.href=m.u;l.setAttribute('download','')}})}
+
+fb.forEach(function(b){b.onclick=function(){stable=b.dataset.f==='stable';fb.forEach(function(x){x.setAttribute('aria-pressed',x===b)});if(list.length)paint()}});
+load().then(function(d){list=d;try{wire()}catch(e){}paint()}).catch(function(){
+  box.innerHTML='<p class="note">Couldn’t load the version list right now. The <a href="'+PAGE+'">Releases page</a> has every download.</p>'});
+})();
 </script>
 </body>
 </html>
