@@ -83,7 +83,12 @@ footer .w{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:
 .top.show{opacity:1;visibility:visible}.top svg{width:18px;height:18px}
 
 dialog{border:0;padding:0;background:transparent;color:#fff;width:min(94vw,1180px);max-height:96vh;overflow:visible}
-dialog::backdrop{background:rgba(0,0,0,.88)}
+dialog{opacity:0;transform:scale(.97);transition:opacity .2s ease,transform .2s ease,overlay .2s allow-discrete,display .2s allow-discrete}
+dialog[open]{opacity:1;transform:none}
+@starting-style{dialog[open]{opacity:0;transform:scale(.97)}}
+dialog::backdrop{background:rgba(0,0,0,0);transition:background-color .2s ease,overlay .2s allow-discrete,display .2s allow-discrete}
+dialog[open]::backdrop{background:rgba(0,0,0,.88)}
+@starting-style{dialog[open]::backdrop{background:rgba(0,0,0,0)}}
 dialog img{margin:0 auto;border-radius:16px;max-height:78vh;width:auto}
 .lb-bar{display:flex;align-items:center;justify-content:center;gap:16px;margin-top:16px}
 .lb-cap{min-width:0;text-align:center;font-weight:500}
@@ -94,7 +99,24 @@ dialog img{margin:0 auto;border-radius:16px;max-height:78vh;width:auto}
 @media(max-width:560px){.hero{padding-top:44px}section{padding-top:64px}.cta{margin-top:56px}}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){header{background:var(--bg)}}
 @media(prefers-reduced-transparency:reduce){header{background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none}}
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+/* Transitions: each one answers something the person did */
+.btn,.tabs button,.rf button,.copy{transition:background-color .18s,border-color .18s,color .18s}
+.top{transition:opacity .2s,visibility .2s}
+.rel>summary::after{transition:transform .22s ease}
+.rel{interpolate-size:allow-keywords}
+.rel::details-content{block-size:0;overflow:hidden;margin-inline:-8px;padding-inline:8px;transition:block-size .28s ease,content-visibility .28s ease allow-discrete}
+.rel[open]::details-content{block-size:auto}
+@keyframes pg{from{opacity:0;transform:translateY(8px)}}
+.in{animation:pg .26s cubic-bezier(.2,.7,.2,1) backwards}
+/* Page change: Home and Download cross-fade and slide; the header stays put */
+html[data-dir=fwd]{--vx:28px}html[data-dir=back]{--vx:-28px}
+html[data-dir] header{view-transition-name:site-header;background:var(--bg)}
+@keyframes vt-out{to{opacity:0;transform:translateX(calc(var(--vx)*-1))}}
+@keyframes vt-in{from{opacity:0;transform:translateX(var(--vx))}}
+html[data-dir]::view-transition-old(root){animation:vt-out .18s ease-in both}
+html[data-dir]::view-transition-new(root){animation:vt-in .34s cubic-bezier(.2,.7,.2,1) both}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,::before,::after{transition-duration:.01ms!important;animation-duration:.01ms!important}dialog,dialog::backdrop{transition:none}}
+@media(prefers-reduced-motion:reduce){.rel::details-content{transition:none}}
 </style>
 </head>
 <body>
@@ -166,6 +188,7 @@ var lb=document.getElementById('lb'),im=lb.querySelector('img'),cap=lb.querySele
 function show(i){cur=(i+fs.length)%fs.length;var a=fs[cur].querySelector('a');im.src=a.getAttribute('href');im.alt=a.querySelector('img').alt;
   cap.textContent=(cur+1)+' of '+fs.length}
 fs.forEach(function(f,i){f.querySelector('a').addEventListener('click',function(e){if(!lb.showModal)return;e.preventDefault();show(i);lb.showModal()})});
+im.addEventListener('load',function(){im.classList.remove('in');void im.offsetWidth;im.classList.add('in')});
 lb.querySelector('.lb-p').onclick=function(){show(cur-1)};
 lb.querySelector('.lb-n').onclick=function(){show(cur+1)};
 lb.querySelector('.lb-x').onclick=function(){lb.close()};
@@ -198,7 +221,7 @@ window.addEventListener('load',function(){mv(act)});
 <script>
 (()=>{
 const tabs=[...document.querySelectorAll('.tabs button')];
-tabs.forEach(b=>b.onclick=()=>tabs.forEach(t=>{t.setAttribute('aria-pressed',t===b);document.getElementById(t.dataset.t).hidden=t!==b}));
+tabs.forEach(b=>b.onclick=()=>{if(b.getAttribute('aria-pressed')==='true')return;tabs.forEach(t=>{var p=document.getElementById(t.dataset.t);t.setAttribute('aria-pressed',t===b);p.hidden=t!==b;if(t===b){p.classList.remove('in');void p.offsetWidth;p.classList.add('in')}})});
 })();
 </script>
 <script>
@@ -245,7 +268,7 @@ function rel(r,i,top){
     +(ok(r.url)?'<a class="gh" href="'+esc(r.url)+'">Release notes on GitHub</a>':'')+'</details>'}
 function paint(){
   var v=stable?list.filter(function(r){return!r.pre}):list,top=newest();
-  box.innerHTML=v.length?v.map(function(r,i){return rel(r,i,top)}).join(''):'<p class="note">'+(list.length?'There is no stable version yet. Choose “All versions” to see the betas.':'No versions found.')+'</p>'}
+  box.innerHTML=v.length?v.map(function(r,i){return rel(r,i,top)}).join(''):'<p class="note">'+(list.length?'There is no stable version yet. Choose “All versions” to see the betas.':'No versions found.')+'</p>';box.classList.remove('in');void box.offsetWidth;box.classList.add('in')}
 
 function os(){var u=navigator.userAgent||'';if(/Android|iPhone|iPad|iPod|CrOS/i.test(u))return'';if(/Windows/i.test(u))return'win';if(/Linux|X11/i.test(u))return/Ubuntu|Debian/i.test(u)?'deb':'lin';return''}
 function wire(){
@@ -262,22 +285,38 @@ load().then(function(d){list=d;try{wire()}catch(e){}if(box)paint()}).catch(funct
 })();
 </script>
 <script>
-/* Home and Download are two views of this one page, chosen by the address (#downloads). Nothing opens in a new tab, and Back returns to where you were. */
+/* Home and Download are two views of this one page, chosen by the address (#downloads). Nothing opens in a new tab, and Back returns to where you were.
+   Switching views cross-fades with a short slide: forward moves left, back moves right. Browsers without View Transitions fade the new view in, and reduced motion switches instantly. */
 (function(){
-var home=document.getElementById('top'),dl=document.getElementById('downloadsView'),nb=document.getElementById('navBtn'),
-    title=document.title,y=0,pushed=false;
+var home=document.getElementById('top'),dl=document.getElementById('downloadsView'),nb=document.getElementById('navBtn'),root=document.documentElement,
+    title=document.title,y=0,pushed=false,onDl=false,first=true,seq=0,calm=matchMedia('(prefers-reduced-motion:reduce)');
 if('scrollRestoration' in history)history.scrollRestoration='manual';
-function route(){
-  var on=location.hash==='#downloads',was=!dl.hidden;
+function apply(on,h){
   nb.style.display=on?'none':'';
-  if(on&&!was){y=window.scrollY;home.hidden=true;dl.hidden=false;document.title='Download Aula Control';window.scrollTo({top:0,behavior:'instant'})}
-  else if(!on){
-    dl.hidden=true;home.hidden=false;document.title=title;
-    var el=location.hash.length>1&&document.getElementById(location.hash.slice(1));
-    if(el)el.scrollIntoView();else if(was)window.scrollTo({top:y,behavior:'instant'})}}
-window.addEventListener('hashchange',function(){var before=!dl.hidden;route();if(!before&&!dl.hidden)pushed=true});
-document.querySelector('.brand').addEventListener('click',function(e){if(dl.hidden)return;e.preventDefault();if(pushed){pushed=false;history.back()}else location.hash='top'});
-route();
+  home.hidden=on;dl.hidden=!on;
+  document.title=on?'Download Aula Control':title;
+  if(on){window.scrollTo({top:0,behavior:'instant'});return}
+  var el=h.length>1&&document.getElementById(h.slice(1));
+  if(el)el.scrollIntoView({behavior:'instant'});else window.scrollTo({top:y,behavior:'instant'})}
+function swap(on,h){
+  var run=function(){apply(on,h)};
+  if(first||calm.matches){run();return}
+  if(document.startViewTransition){
+    var n=++seq,done=function(){if(n===seq)delete root.dataset.dir};
+    root.dataset.dir=on?'fwd':'back';
+    document.startViewTransition(run).finished.then(done,done)}
+  else{run();var m=on?dl:home;m.classList.remove('in');void m.offsetWidth;m.classList.add('in')}}
+function route(){
+  var h=location.hash,on=h==='#downloads',was=onDl;
+  onDl=on;
+  if(on===was){
+    if(!on){var el=h.length>1&&document.getElementById(h.slice(1));if(el)el.scrollIntoView()}
+    return}
+  if(on)y=window.scrollY;
+  swap(on,h)}
+window.addEventListener('hashchange',function(){var before=onDl;route();if(!before&&onDl)pushed=true});
+document.querySelector('.brand').addEventListener('click',function(e){if(!onDl)return;e.preventDefault();if(pushed){pushed=false;history.back()}else location.hash='top'});
+route();first=false;
 })();
 </script>
 </body>
