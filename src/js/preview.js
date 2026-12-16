@@ -806,8 +806,8 @@
       const gap = u * A.GAP;
 
       // The light of each key: soft light on the plate, and the lit walls of its slot.
-      // `skirtLight` (skins.js, the F75 HE) draws extra light for white caps; `glow` scales how strong. Every other model, the F75 Max
-      // included, gets the F75's light.
+      // `skirtLight` (skins.js) draws extra light on the cap walls; `glow` scales how strong. No skin sets it now: every model, the F75 Max
+      // and the F75 HE included, gets the F75's light.
       const skirt = !flat && !!skin.cap.skirtLight;
       const glowK = skirt && skin.cap.glow > 0 ? skin.cap.glow : 1;
       ctx.globalCompositeOperation = 'lighter';

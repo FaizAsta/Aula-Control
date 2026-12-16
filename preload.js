@@ -80,7 +80,7 @@ contextBridge.exposeInMainWorld('aulaHost', {
     set: (patch) => ipcRenderer.invoke('capture:set', patch),
     tail: (n) => ipcRenderer.invoke('capture:tail', n),
     openFolder: () => ipcRenderer.invoke('capture:open-folder'),
-    saveCopy: () => ipcRenderer.invoke('capture:save-copy'),
+    saveAll: (text) => ipcRenderer.invoke('capture:save-all', String(text ?? '')),
     clearOld: () => ipcRenderer.invoke('capture:clear-old'),
     openOfficial: () => ipcRenderer.invoke('capture:official-open'),
     closeOfficial: () => ipcRenderer.send('capture:official-close'),

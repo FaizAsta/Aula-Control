@@ -338,6 +338,16 @@ void main() {
   outColor = vec4(clamp(o, 0.0, 1.0) * a, a);
 }`;
 
+  // The iOS 27 engine's version of the same shader (js/glass-engine27.js), built from the text above: only shade() differs. It is null when that file is
+  // missing or the text above is not in the shape it expects, and then the original shader is always the one that draws.
+  const E27 = globalThis.AulaGlassEngine27 || null;
+  let FS_GLASS27 = null;
+  try {
+    FS_GLASS27 = E27 ? E27.fragment(FS_GLASS) : null;
+  } catch (_) {
+    FS_GLASS27 = null;
+  }
+
   function create(opts) {
     const shell = (opts && opts.shell) || document.querySelector('.shell');
     const onFail = (opts && opts.onFail) || (() => {});
@@ -390,6 +400,33 @@ void main() {
       progBlur = program(VS_FULL, FS_BLUR);
     } catch (e) {
       return null;
+    }
+
+    // ---- the glass engine (Settings > Theme > Liquid glass > Glass engine): 'classic' draws with progGlass, exactly as it always did; 'ios27' draws with
+    // progGlass27, which is built the first time it is asked for. If it cannot be built the original keeps drawing (setEngine says so).
+    let progGlass27 = null;
+    let engine = 'classic';
+    let dirty = true; // see "when to draw"; declared here because setEngine below needs it before that section
+    let kickLater = () => {};
+    function setEngine(name) {
+      const want = name === 'ios27' ? 'ios27' : 'classic';
+      if (want === 'ios27' && !progGlass27) {
+        if (!FS_GLASS27) return false;
+        try {
+          progGlass27 = program(VS_QUAD, FS_GLASS27);
+        } catch (_) {
+          progGlass27 = null;
+          FS_GLASS27 = null; // this card refuses it: never tried again
+          if (engine !== 'classic') engine = 'classic';
+          return false;
+        }
+      }
+      if (engine !== want) {
+        engine = want;
+        dirty = true;
+        kickLater();
+      }
+      return true;
     }
 
     // ---- textures and framebuffers
@@ -742,7 +779,6 @@ void main() {
     }
 
     // ---- measuring the surfaces, and drawing them
-    let dirty = true;
     let raf = 0;
     let activeUntil = 0;
     let frames = 0;
@@ -873,8 +909,14 @@ void main() {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.enable(gl.SCISSOR_TEST);
-      gl.useProgram(progGlass.p);
-      const U = progGlass.u;
+      const is27 = engine === 'ios27' && !!progGlass27;
+      const P = is27 ? progGlass27 : progGlass;
+      gl.useProgram(P.p);
+      const U = P.u;
+      if (is27) {
+        gl.uniform1f(U('uDark27'), env.light ? E27.LOOK.darkLight : E27.LOOK.dark);
+        gl.uniform1f(U('uHi27'), E27.LOOK.hi);
+      }
       gl.uniform2f(U('uScreen'), W, H);
       gl.uniform1f(U('uDpr'), dpr);
       gl.uniform3f(U('uBg'), env.bg[0], env.bg[1], env.bg[2]);
@@ -951,6 +993,7 @@ void main() {
         gl.uniform1f(U('uCubicW'), tw && tw.up ? 1 : 0);
         gl.uniform1f(U('uSpec'), d.panel ? 0.2 : 0.3);
         gl.uniform1f(U('uBevel'), d.panel ? 0.18 : 0.14);
+        if (is27) gl.uniform1f(U('uPanel27'), d.panel ? 1 : 0);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
       // blurred copies nobody asked for in this frame (an old setting) are let go
@@ -995,6 +1038,7 @@ void main() {
       }
       if (performance.now() < activeUntil && !document.hidden) raf = requestAnimationFrame(tick);
     }
+    kickLater = (ms) => kick(ms);
     function kick(ms = 350) {
       if (dead || failed) return;
       activeUntil = Math.max(activeUntil, performance.now() + ms);
@@ -1045,6 +1089,8 @@ void main() {
         kick();
       },
       ready: () => !dead && !failed,
+      setEngine,
+      engine: () => engine,
       stats: () => ({ frames, px: order.reduce((n, q) => n + (q.last ? Math.max(0, (q.last.cr - q.last.cl) * (q.last.cb - q.last.ct)) : 0), 0) * dpr * dpr, surfaces: surf.size, picture: pic.ok ? pic.kind : '', w: canvas.width, h: canvas.height, lastDraw, blurs: blurs.size, timing: { ...timing } }),
       destroy() {
         if (dead) return;

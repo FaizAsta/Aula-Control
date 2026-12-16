@@ -110,7 +110,8 @@ async function page(devices, opts = {}) {
     check(doc.querySelector('.shell').dataset.maxView === 'app', 'the Max panel steps aside for Settings');
     A.setTab('battery');
     await wait(40);
-    check(doc.getElementById('panel-settings').hidden === false, 'the F75 Battery panel is not reachable in Max mode');
+    check(doc.getElementById('panel-battery').hidden === false && doc.getElementById('panel-settings').hidden === true, 'the header battery pill opens the Battery page in Max mode too');
+    check(doc.querySelector('.shell').dataset.maxView === 'app', 'the Max panel steps aside for the Battery page');
     A.setTab('lighting');
     await wait(60);
     check(doc.querySelector('.shell').dataset.maxView === 'max', 'back to the Max screen');

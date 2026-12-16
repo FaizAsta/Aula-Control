@@ -865,6 +865,26 @@
     if (early) attach(early);
   }
 
+  /**
+   * For the compatibility report: how the last Music rhythm stream on an F75 HE went (how its pages were written and how long a picture took
+   * on the wire), so a report about a stream that lags says why. '' when the keyboard on screen is not an F75 HE or no stream ran.
+   */
+  function reportLine() {
+    try {
+      const t = target();
+      const st = t.kind === 'he' && t.session && typeof t.session.liveStats === 'function' ? t.session.liveStats() : null;
+      if (!st) return '';
+      return [
+        `Music rhythm on the F75 HE (${st.running ? 'running' : 'last run'}): ${st.link || 'link unknown'}, pages written ${st.mode},`,
+        `${st.pictures} pictures, ${st.pagesPerPicture} pages a picture, ${st.msPerPicture} ms a picture on the wire (longest ${st.maxMs} ms), ${st.failed} failed`,
+        st.fellBack ? `, went back to one answer per page: ${st.fellBack}` : '',
+      ].join(' ').replace(' ,', ',');
+    } catch (_) {
+      return '';
+    }
+  }
+  (window.aulaReportNotes = window.aulaReportNotes || []).push(reportLine);
+
   window.AulaMusicFx = {
     start,
     stop,
@@ -875,5 +895,6 @@
     detach,
     /** While a stream runs on an F75 Max / F75 HE: what each key of its picture shows (max-ui.js draws the picture from this), else null. */
     paint: () => (S.running && S.paint && S.target && S.target.kind !== 'f75' ? S.paint : null),
+    report: reportLine,
   };
 })();

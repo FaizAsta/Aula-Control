@@ -18,6 +18,7 @@ const supportLinks = require('./src/js/support-links.js');
 const captureFmt = require('./src/js/capture-format.js');
 const { createStore } = require('./capture-store');
 const { createOfficialDriver } = require('./official-driver');
+const appImageSandbox = require('./appimage-sandbox');
 
 // The keyboards the app is allowed to open through WebHID are the ones in the table of src/js/protocol.js (the same table the page uses, so
 // the two can never disagree), plus the ones the person added in custom-devices.json (see below), plus any HID device whose name says
@@ -36,13 +37,23 @@ const TRAY_ICON = path.join(__dirname, 'assets', 'tray.png');
 // An AppImage cannot carry Chromium's setuid sandbox helper, and newer Ubuntu releases block the other way Chromium has of
 // making a sandbox, so the AppImage would not open at all. The installed .deb keeps the sandbox. The app only ever loads
 // its own bundled pages.
+//
+// The switch below is too late for Chromium's zygotes (they start before this file runs and read the real command line). On a
+// computer where the launcher thinks the sandbox works but its /proc namespace is blocked, every renderer then died and the window
+// stayed transparent. So there the app starts itself again once with --no-sandbox as a real argument (see appimage-sandbox.js).
+const relaunchingWithoutSandbox = appImageSandbox.shouldRelaunchWithoutSandbox({ platform: process.platform, env: process.env, argv: process.argv });
+if (relaunchingWithoutSandbox) {
+  process.env[appImageSandbox.GUARD] = '1';
+  app.relaunch({ execPath: process.env.APPIMAGE, args: appImageSandbox.relaunchArgs(process.argv) });
+  app.exit(0);
+}
 if (process.platform === 'linux' && process.env.APPIMAGE) app.commandLine.appendSwitch('no-sandbox');
 
 // A video background (Settings > Theme) is just decoration. Without this, Chromium could show it in the Windows media overlay and
 // take the play / pause media keys away from the player the person is really using.
 app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling,MediaSessionService');
 
-const gotLock = app.requestSingleInstanceLock();
+const gotLock = !relaunchingWithoutSandbox && app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
 
 let win = null;
@@ -553,9 +564,11 @@ function watchPower() {
 // than this version the page shows the update dialog. Only stable releases are offered unless the person switched on "Get beta
 // updates" (settings.betaUpdates, off by default): without it a pre-release (beta) never shows an update icon or popup, not even
 // to someone who runs a beta, who is still offered the final release (see updater.js). The installed Windows build downloads the installer and runs it;
-// the portable file and other systems open the release page instead, because a running file cannot replace itself.
+// the portable file and other systems open the website's downloads page instead, because a running file cannot replace itself.
 
 const UPDATE_REPO = updater.parseRepo(pkg.aulaControl && pkg.aulaControl.updateRepo);
+// Where the portable file and Linux send the person for a new version: the website's downloads section, not the GitHub release page.
+const DOWNLOADS_PAGE = 'https://faizasta.github.io/Aula-Control/#downloads';
 const IS_PORTABLE = !!process.env.PORTABLE_EXECUTABLE_FILE;
 const CAN_INSTALL = process.platform === 'win32' && !IS_PORTABLE;
 const update = { info: null, dismissed: '', controller: null, ready: null }; // ready: the downloaded installer, { version, file }
@@ -610,7 +623,7 @@ async function startUpdate() {
   const info = update.info;
   if (!info) return { ok: false, message: 'There is no update to install.' };
   if (info.mode === 'page') {
-    shell.openExternal(info.page);
+    shell.openExternal(DOWNLOADS_PAGE);
     return { ok: true, opened: true };
   }
   if (update.controller) return { ok: true };
@@ -918,12 +931,19 @@ function registerIpc() {
       return false;
     }
   });
-  // One file of this run (every part joined, the end of it when it is very big), for sending to a developer.
-  ipcMain.handle('capture:save-copy', async (e) => {
-    if (!fromApp(e) || !capStore) return false;
-    const res = await dialog.showSaveDialog(win, { defaultPath: `aula-traffic-capture-${new Date().toISOString().slice(0, 10)}.txt` });
+  // The one file with all logs, for sending to a developer: the page's text (compatibility report, connection log) and then this run's whole
+  // traffic recording (every part joined, the end of it when it is very big) as section 3.
+  ipcMain.handle('capture:save-all', async (e, text) => {
+    if (!fromApp(e)) return false;
+    const res = await dialog.showSaveDialog(win, { defaultPath: `aula-all-logs-${new Date().toISOString().slice(0, 10)}.txt` });
     if (res.canceled || !res.filePath) return false;
-    fs.writeFileSync(res.filePath, capStore.readSession());
+    const bar = '='.repeat(72);
+    const top = String(text ?? '').slice(0, 2 * 1024 * 1024).replace(/\s+$/, '');
+    const rec = capStore ? capStore.readSession() : Buffer.alloc(0);
+    fs.writeFileSync(res.filePath, Buffer.concat([
+      Buffer.from(`${top}\n\n${bar}\n3. TRAFFIC RECORDING\n${bar}\n`, 'utf8'),
+      rec.length ? rec : Buffer.from('(nothing recorded yet)\n', 'utf8'),
+    ]));
     return true;
   });
   ipcMain.handle('capture:clear-old', (e) => (fromApp(e) && capStore ? capStore.clearOld() : 0));

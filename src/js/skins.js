@@ -122,10 +122,9 @@
       plate: { fill: '#0a0a0c', edge: 'rgba(255,255,255,0.08)' },
       slot: '#040405',
       // `keepFace`: the lighting never changes the colour of a cap (face, print).
-      // `skirtLight`: the Max's caps are light grey, which hides the light that shows under a dark F75 cap (only a hair-thin rim was left, so
-      // an effect that lights a few keys at a time read as one still glow). The light is also drawn on the cap walls and in the gaps, as on the F75 HE.
-      // `glow`: how strong that is drawn (1 = full).
-      cap: { face: ['#9b9b9e', '#767679'], body: ['#78787b', '#4d4d50'], legend: '#1b1c1f', lit: 0, keepFace: true, skirtLight: true, glow: 0.6 },
+      // No `skirtLight` here: the Max gets the F75's light (a thin lit rim in the gaps and a soft glow under the front of each cap). With
+      // `skirtLight` on, the light was also painted over the cap walls and wide round every key, which read as a red wash on the board.
+      cap: { face: ['#9b9b9e', '#767679'], body: ['#78787b', '#4d4d50'], legend: '#1b1c1f', lit: 0, keepFace: true },
       accents: {
         // every cap is graded: its row decides its shade (g1 the top row ... g6 the bottom row); the print is dark on the light caps and light on the dark ones
         g1: {
@@ -179,10 +178,11 @@
       case: { top: '#26272b', bottom: '#101113', edge: 'rgba(255,255,255,0.12)', shine: 'rgba(255,255,255,0.04)' },
       plate: { fill: '#0a0a0c', edge: 'rgba(255,255,255,0.08)' },
       slot: '#040405',
-      // `keepFace`: the lighting never changes the colour of a cap (face, print): the light shows only under and round the keys, as on the F75.
-      // `skirtLight`: white caps hide most of the light, so it is also drawn on the cap walls and wider in the gaps.
-      // `glow`: how strong that is drawn (1 = full); 0.45 makes it about as easy to see as the F75's, not brighter.
-      cap: { face: ['#ffffff', '#f1f1f3'], body: ['#d6d7da', '#a4a6ab'], legend: '#16171a', lit: 0, keepFace: true, skirtLight: true, glow: 0.45 },
+      // `keepFace`: the lighting never changes the colour of a cap (face, print).
+      // No `skirtLight` and no `glow` here: the HE gets the same light as the F75 Max (and the F75): a thin lit rim in the gaps and a soft
+      // glow under the front of each cap. With `skirtLight` on, the light was also painted over the cap walls and wide round every key,
+      // which read as a red wash over the whole board.
+      cap: { face: ['#ffffff', '#f1f1f3'], body: ['#d6d7da', '#a4a6ab'], legend: '#16171a', lit: 0, keepFace: true },
       accents: {
         // an accent cap is coloured all over; its print is white
         grey: {

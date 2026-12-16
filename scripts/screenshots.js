@@ -143,7 +143,7 @@ function pageSetup(cfg, fakes) {
       set: async () => ({ on: true, passive: true, official: false, file: '', folder: '', bytes: 0, total: 0, files: 0, error: '' }),
       tail: async () => '',
       openFolder: async () => true,
-      saveCopy: async () => true,
+      saveAll: async () => true,
       clearOld: async () => 0,
       openOfficial: async () => ({ ok: true }),
       closeOfficial: none,

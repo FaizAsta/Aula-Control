@@ -94,6 +94,7 @@
   // a second at best), which is why a picture sends only the pages that changed, see patchFrames.
   const SOFT_MIN_MS = { cable: 16, dongle: 16 };
   const SOFT_FAILS = 3;
+  const newLiveStats = () => ({ link: null, pictures: 0, failed: 0, pages: 0, ms: 0, maxMs: 0, fellBack: null });
   const sameBytes = (a, b) => !!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]);
   // A keyboard that is unplugged can leave an open, a send or a close waiting for ever. One call stuck like that would hold the
   // whole session (its queue and its search for the keyboard) until the app is restarted, so every call to the device has a limit.
@@ -716,6 +717,55 @@
       for (const req of reqs) await this.transact(req);
       return reqs;
     }
+
+    /**
+     * Sends `reqs` one after the other WITHOUT waiting for each answer, then waits once for all of them: a picture of N pages costs
+     * about one round trip instead of N. (On a Windows PC the round trip of one page measured 17 to 21 ms in a real capture, so a
+     * three-page picture was 55 ms on the wire, and Music rhythm lagged behind the beat by that much and more.) The order of the
+     * frames is kept, every frame is one the acknowledged write sends too. It never retries: it throws an HeError when a frame
+     * was not answered, because a keyboard that dropped one may have dropped the page, and the caller decides what to do (the
+     * live stream goes back to acknowledging every page and writes the whole table again).
+     */
+    async burst(reqs) {
+      if (!reqs.length) return;
+      await this.open();
+      this._inbox.length = 0; // whatever is waiting now is stale
+      const cmd = reqs[0][1];
+      const want = new Set(reqs.map((r) => r[3] | (r[4] << 8)));
+      for (const req of reqs) {
+        try {
+          await bounded(this.device.sendReport(0, req), this.sendMs, 'Sending to the keyboard');
+        } catch (err) {
+          throw new HeError(`The ${IDS[this.kind].label} failed: ${(err && err.message) || err}`);
+        }
+      }
+      await new Promise((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          this._waiters.delete(check);
+          resolve();
+        };
+        const check = () => {
+          for (const r of this._inbox) if (r[0] === REPLY && r[1] === cmd) want.delete(r[3] | (r[4] << 8));
+          this._inbox.length = 0;
+          if (!want.size) finish();
+        };
+        const timer = setTimeout(finish, this.waitMs);
+        this._waiters.add(check);
+        check();
+      });
+      if (want.size) throw new HeError(`The keyboard did not answer ${want.size} of ${reqs.length} frames sent back to back.`, { cmd, unanswered: want.size });
+    }
+
+    /** Like patch(), but the frames go out back to back (see burst()). Returns the frames sent. */
+    async patchBurst(cmd, data, prev) {
+      const reqs = patchFrames(cmd, data, prev, this.size);
+      await this.burst(reqs);
+      return reqs;
+    }
   }
 
   // ------------------------------------------------------------------ session
@@ -728,15 +778,17 @@
      * @param opts.storage   { getItem, setItem }
      * @param opts.waitMs    how long the keyboard is given to answer one frame
      */
-    constructor({ hid, storage, waitMs = WAIT_MS, softMs = null, softPartial = true } = {}) {
+    constructor({ hid, storage, waitMs = WAIT_MS, softMs = null, softPartial = true, liveBurst = true } = {}) {
       this.hid = hid || (typeof navigator !== 'undefined' ? navigator.hid : null) || null;
       this.storage = storage || null;
       this.waitMs = waitMs;
       this.softMs = softMs; // overrides the shortest time between two Snake pictures (the tests use it)
       this.softPartial = softPartial; // false: every Snake picture writes the whole table (the slow way, kept for a keyboard that refuses pages)
       this.softAck = false; // the person has read what the Snake does to the keyboard and said go on
+      this.liveBurst = liveBurst; // false: Music rhythm acknowledges every page before the next goes (the slow way; it also takes that way by itself, see liveFrame)
       this._soft = null; // the Snake that is running: { light, t0, minMs, frames, fails, prev, via }
-      this._live = null; // the live stream that is running (Music rhythm, see liveStart): { ready, prev, snapshot, frames, fails, partial, checked }
+      this._lastLive = null; // what the last Music rhythm stream did (liveStats)
+      this._live = null; // the live stream that is running (Music rhythm, see liveStart): { ready, prev, snapshot, frames, fails, partial, checked, burst, stats }
       this.cable = null;
       this.dongle = null;
       this.battery = { percent: null, charging: false, at: 0 };
@@ -1330,6 +1382,7 @@
     /** Ends the stream after the write in flight. Nothing is sent: whatever the caller applies next is. */
     _stopLive() {
       if (!this._live) return;
+      this._lastLive = this._liveSummary(this._live, false);
       this._live = null;
       this._emit('animation');
     }
@@ -1342,12 +1395,14 @@
     liveStart() {
       this._stopSoft();
       this._stopLive();
-      const live = { ready: false, prev: null, snapshot: null, frames: 0, fails: 0, partial: this.softPartial, checked: false };
+      const live = { ready: false, prev: null, snapshot: null, frames: 0, fails: 0, partial: this.softPartial, checked: false, burst: false, stats: newLiveStats() };
       this._live = live;
       this._emit('animation');
       const first = this._run('music', async () => {
         if (this._live !== live) return { via: this.link, confirmed: false, note: 'Stopped before it started.' };
         const link = await this._writer();
+        live.burst = this.liveBurst && link.kind === 'cable'; // the 2.4G dongle relays every frame over the radio: it stays one answer per page
+        live.stats.link = link.kind;
         const base = await this._lightBase(link);
         let keys = null;
         try {
@@ -1386,16 +1441,49 @@
       return this._run('music', async () => {
         if (this._live !== live) return { skipped: true }; // ended while this waited in the queue
         const link = await this._writer();
+        const t0 = Date.now();
+        let pages = 0;
         if (live.partial && prev) {
-          const sent = await link.patch(CMD.SET_KEYS, table, prev);
-          if (!live.checked) {
+          let sent;
+          if (live.burst) {
+            try {
+              sent = await link.patchBurst(CMD.SET_KEYS, table, prev);
+            } catch (err) {
+              if (!(err && err.detail && err.detail.unanswered)) throw err; // a link that failed is not a keyboard that cannot take bursts
+              // The keyboard left frames unanswered when they came back to back (it may have dropped them). From here on every page is
+              // acknowledged before the next goes, the way the vendor driver does it, and this picture is written again whole.
+              live.burst = false;
+              live.stats.fellBack = (err && err.message) || 'unanswered frames';
+              if (this._live !== live) return { skipped: true };
+              await link.write(CMD.SET_KEYS, table);
+              pages = writeFrames(CMD.SET_KEYS, table, link.size).length;
+              sent = null;
+            }
+          } else sent = await link.patch(CMD.SET_KEYS, table, prev);
+          if (sent) pages = sent.length;
+          if (sent && !live.checked) {
             live.checked = true;
             if (!pagesHeld(await link.read(CMD.GET_KEYS, KEYS_READ), table, sent, link.size)) {
-              live.partial = false; // this keyboard did not keep the pages: whole tables from here on
+              if (live.burst) {
+                // pages sent back to back did not all land: acknowledge each from now on, and check again on the next picture
+                live.burst = false;
+                live.checked = false;
+                live.stats.fellBack = 'pages sent back to back were not kept';
+              } else live.partial = false; // this keyboard did not keep the pages: whole tables from here on
               await link.write(CMD.SET_KEYS, table);
+              pages = writeFrames(CMD.SET_KEYS, table, link.size).length;
             }
           }
-        } else await link.write(CMD.SET_KEYS, table);
+        } else {
+          await link.write(CMD.SET_KEYS, table);
+          pages = writeFrames(CMD.SET_KEYS, table, link.size).length;
+        }
+        const ms = Date.now() - t0;
+        const st = live.stats;
+        st.pictures++;
+        st.pages += pages;
+        st.ms += ms;
+        if (ms > st.maxMs) st.maxMs = ms;
         return { via: link.kind, confirmed: true };
       }, true, true).then((res) => {
         if (this._live === live) {
@@ -1408,10 +1496,36 @@
           } else {
             live.prev = null; // what the keyboard holds is not known any more: the next picture is a whole table
             live.fails++;
+            live.stats.failed++;
           }
         }
         return res;
       });
+    }
+
+    /** What a stream did, as plain numbers (see liveStats). */
+    _liveSummary(live, running) {
+      const st = live.stats;
+      return {
+        running,
+        link: st.link || null,
+        mode: !live.partial ? 'whole tables' : live.burst ? 'burst' : 'acked',
+        pictures: st.pictures,
+        failed: st.failed,
+        pagesPerPicture: st.pictures ? +(st.pages / st.pictures).toFixed(2) : 0,
+        msPerPicture: st.pictures ? +(st.ms / st.pictures).toFixed(1) : 0,
+        maxMs: st.maxMs,
+        fellBack: st.fellBack || null,
+      };
+    }
+
+    /**
+     * What the Music rhythm stream has done, for the compatibility report: the pictures written, the pages a picture took, the time a
+     * picture took on the wire, and how the pages went out ('burst' = back to back, 'acked' = one answer per page, 'whole tables').
+     * While a stream runs these are its numbers so far; after it ended, those of the last one; null when none ever ran.
+     */
+    liveStats() {
+      return this._live ? this._liveSummary(this._live, true) : this._lastLive || null;
     }
 
     /**
@@ -1421,6 +1535,7 @@
     liveStop({ restore = true } = {}) {
       const live = this._live;
       if (live) {
+        this._lastLive = this._liveSummary(live, false);
         this._live = null;
         this._emit('animation');
       }

@@ -1,0 +1,71 @@
+/* =====================================================================================================================
+   Liquid glass engine: iOS 27. The paint that goes with js/glass-engine27.js (the lens and the shader). Loaded after glass.css, glass-normal.css and
+   glass-gpu.css, so where a rule here and one of theirs are equally specific this one wins.
+
+   EVERY rule starts with html.glass.ag-ios27. js/glass.js puts ag-ios27 on <html> only while the iOS 27 engine is picked, the glass is on and the engine
+   is really drawing, so with the original engine (Settings > Theme > Liquid glass > Glass engine) none of this applies and the glass looks exactly as it
+   always did; Classic never has the class either.
+
+   What iOS 27 changed in the glass, and what is painted here for it (the graphics card draws the same things for the surfaces it takes, in the shader):
+     the darkened edge          a thin shade just inside the rim all the way round, so a surface stands off a bright picture
+     brighter, sharper light    a crisp line a pixel inside the rim on the edges that face the light, a fainter one on the far side, a soft glow behind
+     deeper shadows for bigger glass   the shadow of a box, a card and a floating surface is a little deeper
+
+   --ag-rim is the edge that every surface already paints (box-shadow: var(--ag-rim), ...), in three versions:
+     1. the surfaces drawn by SVG filters (menus, messages, dialogs, the sliding highlight, the scroll thumb, and everything when the graphics card is not
+        drawing): the filter already bends and puts a reflection on the rim, so only the darkened edge is added to the hairline;
+     2. the surfaces the graphics card draws (.ag-gpu): the shader paints the darkened edge and the highlights, so the CSS keeps just the hairline;
+     3. light glass (Refraction 0, or a frosted window), which has no filter and no shader: the whole edge is painted, darkened edge and highlights.
+   ===================================================================================================================== */
+
+/* ---- 1. Surfaces drawn by SVG filters: the hairline and the darkened edge ---------------------------------------------- */
+html.glass.ag-ios27 {
+  --ag-rim:
+    inset 0 0 0 1px rgb(255 255 255 / 0.07),          /* the hairline: no edge ever vanishes */
+    inset 0 0 2.5px 0.5px rgb(0 0 0 / 0.34);          /* the darkened edge */
+}
+html.glass.ag-ios27[data-theme="light"] {
+  --ag-rim:
+    inset 0 0 0 1px rgb(20 28 50 / 0.06),
+    inset 0 0 2.5px 0.5px rgb(20 28 50 / 0.24);
+}
+
+/* ---- 2. Surfaces the graphics card draws: only the hairline, the shader has painted the rest ------------------------------ */
+html.glass.ag-ios27.glass-gpu :is(.ag, .ag-panel).ag-gpu {
+  --ag-rim: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+}
+html.glass.ag-ios27.glass-gpu[data-theme="light"] :is(.ag, .ag-panel).ag-gpu {
+  --ag-rim: inset 0 0 0 1px rgb(20 28 50 / 0.05);
+}
+
+/* ---- 3. Light glass: the whole edge is painted ------------------------------------------------------------------------- */
+html.glass.ag-ios27.glass-normal {
+  --ag-rim:
+    inset 0 0 0 1px rgb(255 255 255 / 0.08),          /* a hairline all round */
+    inset 0 0 2.5px 0.5px rgb(0 0 0 / 0.34),          /* the darkened edge */
+    inset 1.5px 1.5px 0 -0.5px rgb(255 255 255 / 0.62),   /* the crisp highlight, top left */
+    inset -1px -1px 0 -0.25px rgb(255 255 255 / 0.3),     /* the fainter one on the far side */
+    inset 0 0 14px -3px rgb(255 255 255 / 0.14);      /* the soft glow behind them */
+}
+html.glass.ag-ios27.glass-normal[data-theme="light"] {
+  --ag-rim:
+    inset 0 0 0 1px rgb(20 28 50 / 0.06),
+    inset 0 0 2.5px 0.5px rgb(20 28 50 / 0.22),
+    inset 1.5px 1.5px 0 -0.5px rgb(255 255 255 / 0.95),
+    inset -1px -1px 0 -0.25px rgb(255 255 255 / 0.65),
+    inset 0 0 14px -3px rgb(255 255 255 / 0.6);
+}
+
+/* ---- 4. Deeper shadows for bigger glass: a thicker material sits higher above the page ------------------------------------ */
+html.glass.ag-ios27 {
+  --sh-card:    0 1px 4px rgb(0 0 0 / 0.24), 0 8px 26px 1px rgb(0 0 0 / 0.38);
+  --sh-card-up: 0 2px 8px rgb(0 0 0 / 0.22), 0 12px 38px 2px rgb(0 0 0 / 0.4);
+  --sh-pop:     0 2px 10px rgb(0 0 0 / 0.24), 0 18px 50px 2px rgb(0 0 0 / 0.44);
+  --sh-box:     0 1px 4px rgb(0 0 0 / 0.14), 0 12px 36px 0 rgb(0 0 0 / 0.3);
+}
+html.glass.ag-ios27[data-theme="light"] {
+  --sh-card:    0 1px 4px rgb(20 28 50 / 0.2),  0 8px 26px 1px rgb(20 28 50 / 0.3);
+  --sh-card-up: 0 2px 8px rgb(20 28 50 / 0.18), 0 12px 38px 2px rgb(20 28 50 / 0.32);
+  --sh-pop:     0 2px 10px rgb(20 28 50 / 0.2), 0 18px 50px 2px rgb(20 28 50 / 0.36);
+  --sh-box:     0 1px 4px rgb(20 28 50 / 0.12), 0 12px 36px 0 rgb(20 28 50 / 0.24);
+}

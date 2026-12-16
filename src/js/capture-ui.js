@@ -39,7 +39,7 @@
     swPassive.disabled = !s.on || !C.hasHost;
     btnOfficial.textContent = s.official ? CLOSE_TEXT : OPEN_TEXT;
     btnOfficial.disabled = !C.hasHost;
-    for (const id of ['#capFolder', '#capCopy', '#capClear']) $(id).disabled = !C.hasHost;
+    for (const id of ['#capFolder', '#capClear']) $(id).disabled = !C.hasHost;
     info.textContent = '';
     const line = (text, cls) => {
       const e = document.createElement('span');
@@ -82,9 +82,6 @@
 
   $('#capFolder').addEventListener('click', async () => {
     if (!(await C.openFolder())) toast('Could not open the folder.', 'warn');
-  });
-  $('#capCopy').addEventListener('click', async () => {
-    if (await C.saveCopy()) toast('Copy saved.', 'ok');
   });
   $('#capClear').addEventListener('click', async () => {
     const n = await C.clearOld();
@@ -202,11 +199,16 @@
   }
   if (!attach()) window.addEventListener('load', attach, { once: true });
 
-  // What this screen adds to the compatibility report: where the recording is and its last lines.
+  // What this screen adds to the compatibility report: where the recording is and its last lines. With n = 0 (the file with all logs) there are
+  // no lines, because the whole recording follows in that file.
   C.reportText = async (n = 200) => {
     const s = C.state;
     const lines = ['', 'Traffic recorder:', `  recording: ${s.on ? 'on' : 'off'}${s.passive ? ', listening on the other AULA interfaces' : ''}`];
     if (s.file) lines.push(`  file: ${s.file}`);
+    if (n <= 0) {
+      lines.push('  (the whole recording is in section 3)');
+      return lines.join('\n');
+    }
     const text = await C.tail(n).catch(() => '');
     lines.push(text ? `  last ${n} lines:` : '  (nothing recorded yet)');
     if (text) lines.push(...text.split('\n').map((l) => `    ${l}`));

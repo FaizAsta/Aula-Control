@@ -314,8 +314,14 @@ test('the last lines, the file facts and the clean-up reach the page', async () 
     assert.equal(st.folder, capDir(b));
     assert.equal(await b.ipc.handle['capture:clear-old'](me), 0);
     assert.equal(await b.ipc.handle['capture:open-folder'](me), true);
-    assert.equal(await b.ipc.handle['capture:save-copy'](me), true);
-    assert.match(fs.readFileSync(path.join(b.userData, 'copy.txt'), 'utf8'), /55 2d/, 'a copy for the developer has the lines');
+    assert.equal(await b.ipc.handle['capture:save-all'](me, '1. COMPATIBILITY REPORT\nsome report text\n'), true);
+    const all = fs.readFileSync(path.join(b.userData, 'copy.txt'), 'utf8');
+    assert.match(all, /some report text/, 'the page\'s part of the file is there');
+    assert.match(all, /3\. TRAFFIC RECORDING/, 'the recording has its own section');
+    assert.match(all, /55 2d/, 'and the whole recording follows it, in the same file');
+    assert.ok(all.indexOf('some report text') < all.indexOf('3. TRAFFIC RECORDING') && all.indexOf('3. TRAFFIC RECORDING') < all.indexOf('55 2d'), 'report first, then the recording');
+    assert.equal(await b.ipc.handle['capture:save-all']({ sender: { id: 5 } }, 'x'), false, 'only the app window may ask');
+    assert.equal(b.ipc.handle['capture:save-copy'], undefined, 'there is no separate recording export any more');
   } finally {
     b.stop();
   }

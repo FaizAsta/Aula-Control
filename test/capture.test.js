@@ -32,7 +32,7 @@ function rig({ on = true, passive = true, host = true, devices = [] } = {}) {
         set: async (patch) => Object.assign(status, patch) && { ...status },
         tail: async () => 'tail text',
         openFolder: async () => true,
-        saveCopy: async () => true,
+        saveAll: async () => true,
         clearOld: async () => 0,
         openOfficial: async () => ({ ok: true }),
         closeOfficial: () => {},

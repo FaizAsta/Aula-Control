@@ -99,7 +99,7 @@
       skin: 'max',
       layout: 'f75max', // the id its key table goes by in layout.js
       effectInfo: EFFECT_INFO_MAX,
-      note: '', // no note: the F75 Max works, so it carries no Experimental label (the F75 HE still has its note)
+      note: '', // no note: the F75 Max carries no Experimental label
       fxNote: 'The small pictures and the keyboard picture only show roughly what each effect does; the keyboard’s own look may differ a little.',
       fxMode: (m) => m,
       fxDir: (d) => d,
@@ -118,7 +118,7 @@
       skin: 'f75he',
       layout: 'f75he',
       effectInfo: Object.fromEntries([...((window.AulaHe && window.AulaHe.EFFECTS) || []), ...((window.AulaHe && window.AulaHe.SOFT_EFFECTS) || [])].map((e) => [e.mode, e.info])), // said no more than the vendor's names say
-      note: 'Support for the F75 HE is experimental. Reading from the keyboard (who it is, its lighting, its per-key colours) has been checked against a real F75 HE, firmware V1.55, over USB-C and over 2.4G. The effects and the lighting bytes written for each are the ones AULA’s own driver was seen to write to a real F75 HE. The app’s own writes have not been confirmed on a real F75 HE yet. The picture follows photos of the real board; which key number belongs to which cap is still provisional. If something does not behave, tell me what you saw.',
+      note: '', // no note: no Experimental label on the F75 HE's pages, as on the F75 Max
       fxNote: 'The small pictures and the keyboard picture are the F75 Max’s drawings and only roughly show what each effect does; the keyboard’s own look will differ.',
       fxMode: (m) => m,
       fxDir: (d) => (d === 1 ? 2 : 0), // Forward / Reverse -> the drawings' Right / Left
@@ -1114,6 +1114,77 @@
       return p;
     }
 
+    // ------------------------------------------------------------------ the Battery page
+    // The header's battery pill opens the app's Battery page for this keyboard too (app.js reads batteryInfo()). The page is the
+    // F75's own; it needs the level, whether it is charging, a history to draw and a hint for when there is no level. The history
+    // is kept per keyboard family (the F75's is its own) and never for the demo keyboard, which gets the page's made-up week.
+    const HISTORY_KEY = `aula.battery.history.${FAM.id}`;
+    const HISTORY_LIMIT = 2000;
+    let history = [];
+    try {
+      const a = JSON.parse(storage.getItem(HISTORY_KEY) || '[]');
+      if (Array.isArray(a)) history = a.filter((x) => x && Number.isFinite(x.t) && Number.isFinite(x.p));
+    } catch (_) {
+      history = [];
+    }
+
+    const chargingNow = () => FAM.readBack && batteryPercent() !== null && !!max.battery.charging;
+
+    /** Adds the level to the history, as the F75 session does: not again for the same level within 10 minutes. */
+    function recordBattery() {
+      if (max.demo) return;
+      const p = batteryPercent();
+      if (p === null) return;
+      const c = chargingNow() ? 1 : 0;
+      const now = Date.now();
+      const last = history[history.length - 1];
+      if (last && last.p === p && !!last.c === !!c && now - last.t < 10 * 60 * 1000) return;
+      history.push({ t: now, p, s: 'dongle', c });
+      if (history.length > HISTORY_LIMIT) history.splice(0, history.length - HISTORY_LIMIT);
+      try {
+        storage.setItem(HISTORY_KEY, JSON.stringify(history));
+      } catch (_) {
+        /* storage full or unavailable: the history just does not persist */
+      }
+    }
+
+    /** What the Battery page shows for this keyboard, in the shape the F75 session gives it (app.js). */
+    function batteryInfo() {
+      const p = batteryPercent();
+      const chg = chargingNow();
+      let hint = '';
+      if (p === null) {
+        if (!max.present) hint = 'Connect the keyboard to read its battery.';
+        else if (max.dongle && max.cable) hint = 'Not shown while the cable is plugged in';
+        else if (!max.dongle) hint = 'The USB-C cable has no battery report. Switch the keyboard to the 2.4G dongle to read it.';
+      }
+      return {
+        battery: { percent: p, at: p === null ? 0 : max.battery.at || 0, source: max.demo ? 'demo' : 'dongle' },
+        charging: chg,
+        onCable: false,
+        cablePlugged: chg && !!max.cable,
+        connected: !!max.present,
+        mode: max.demo ? 'demo' : max.dongle ? 'dongle' : 'wired',
+        history: max.demo ? [] : history,
+        lowLight: false,
+        redLight: false, // the red breathing light on a low battery is the F75's; these keyboards do not have it
+        hint,
+        poll: async () => {
+          if (!max.dongle) return null;
+          await max.pollBattery();
+          return batteryPercent();
+        },
+        clearHistory: () => {
+          history = [];
+          try {
+            storage.removeItem(HISTORY_KEY);
+          } catch (_) {
+            /* ignore */
+          }
+        },
+      };
+    }
+
     // The header is shared with the F75 screen: connection chip and battery chip.
     function paintTop() {
       if (!active) return;
@@ -1358,6 +1429,7 @@
     max.on('presence', render);
     max.on('busy', render);
     if (max.animating !== undefined) max.on('animation', render); // the F75 HE's Snake starting or stopping
+    max.on('battery', recordBattery);
     max.on('battery', render);
 
     return {
@@ -1370,6 +1442,7 @@
       watch,
       render,
       paintTop,
+      battery: batteryInfo,
       show,
       picking,
       pick,
@@ -1429,6 +1502,7 @@
       stop: () => inst.forEach((u) => u.stop()),
       render: () => current() && current().render(),
       paintTop: () => current() && current().paintTop(),
+      battery: () => (current() ? current().battery() : null), // for the Battery page, or null when no such keyboard is on screen
       show: (appTab) => current() && current().show(appTab),
       picking: () => !!current() && current().picking(),
       pick: (k, e, phase) => current() && current().pick(k, e, phase),

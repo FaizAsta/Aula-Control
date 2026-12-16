@@ -189,7 +189,7 @@ test('every drawing state works on every model: lit, dark, per-key (flat), key a
   }
 });
 
-test('F75 Max: lighting shows under and round the keys and on the cap walls (light grey caps hide it), never on top of a cap', () => {
+test('F75 Max: lighting shows as a thin rim round the keys and a soft glow under them (the F75\'s light), not washed over the caps or their walls', () => {
   // The Max's key table is registered by its screen (max-ui.js) the same way: under the F75's labels, with the Max skin.
   const MX = require('../src/js/max.js');
   const grid = MX.GRID || { w: 16, h: 6 };
@@ -199,8 +199,7 @@ test('F75 Max: lighting shows under and round the keys and on the cap walls (lig
   const skin = S.get('max');
   assert.equal(skin.cap.keepFace, true, 'the Max skin keeps its caps their own colour');
   assert.equal(skin.cap.lit, 0);
-  assert.equal(skin.cap.skirtLight, true, 'light grey caps hide the light, so it is also drawn on the cap walls and in the gaps (as on the F75 HE): an effect that lights few keys must still show');
-  assert.ok(skin.cap.glow > 0 && skin.cap.glow < 1, 'the Max light is drawn below full glow');
+  assert.ok(!skin.cap.skirtLight, 'the Max gets the F75\'s light: nothing is painted over the cap walls or wide round every key');
   const RED = { ...lit, palette: [[255, 0, 0], ...PAL.slice(1)], colorIndex: 0 };
   const { ctx, colours } = recorder();
   const view = viewFor(ctx);
@@ -215,7 +214,7 @@ test('F75 Max: lighting shows under and round the keys and on the cap walls (lig
   L.use('f75');
 });
 
-test('F75 HE: lighting shows under and round the keys, never on top of a cap, and at a strength close to the F75 (below full glow)', () => {
+test('F75 HE: lighting is the same as the F75 Max\'s: a thin rim round the keys and a soft glow under them, never on top of a cap or its walls', () => {
   const HE = require('../src/js/he.js');
   const grid = HE.GRID || { w: 16, h: 6 };
   L.define('f75he-test', { name: 'F75 HE', skin: 'f75he', width: grid.w, height: grid.h, knob: true, keys: HE.keyLayout().map((k) => ({ n: k.legend, led: k.led, x: k.x, y: k.y, w: k.w })) });
@@ -224,8 +223,8 @@ test('F75 HE: lighting shows under and round the keys, never on top of a cap, an
   const skin = S.get('f75he');
   assert.equal(skin.cap.keepFace, true, 'the HE skin keeps its caps their own colour');
   assert.equal(skin.cap.lit, 0);
-  assert.equal(skin.cap.skirtLight, true);
-  assert.ok(skin.cap.glow > 0 && skin.cap.glow < 1, 'the HE light is drawn below full glow');
+  assert.ok(!skin.cap.skirtLight, 'the HE gets the F75\'s light, like the Max: nothing is painted over the cap walls or wide round every key');
+  assert.ok(!skin.cap.glow, 'the HE light is drawn at the F75\'s own strength, as the Max\'s is');
   const RED = { ...lit, palette: [[255, 0, 0], ...PAL.slice(1)], colorIndex: 0 };
   const { ctx, colours } = recorder();
   const view = viewFor(ctx);

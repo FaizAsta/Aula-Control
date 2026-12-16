@@ -73,6 +73,14 @@
   const SHAPES = { circle: 2, squircle: 4 };
   const DEFAULT_SHAPE = 'circle';
   const cleanShape = (s) => (typeof s === 'string' && Object.prototype.hasOwnProperty.call(SHAPES, s) ? s : DEFAULT_SHAPE);
+  // The glass ENGINE (Settings > Theme > Liquid glass > Glass engine, prefs.glassEngine). 'original' is every line of glass this file and glass-gpu.js drew before the
+  // choice existed, and it is the default. 'ios27' is the Liquid Glass of iOS 27 (js/glass-engine27.js): its own lens and shader on the graphics card, more diffusion, a darkened
+  // edge and sharper highlights. Everything that belongs to it is behind ios27Now() below and behind the ag-ios27 class (css/glass-engine27.css), so with 'original' picked
+  // not a number, filter or rule differs from before.
+  const E27 = globalThis.AulaGlassEngine27 || null;
+  const ENGINES = ['original', 'ios27'];
+  const DEFAULT_ENGINE = 'original';
+  const cleanEngine = (e) => (e === 'ios27' ? 'ios27' : DEFAULT_ENGINE);
   // How much of the rim's pull is left at depth t (0 to 1). The graphics card does the same sum (glass-gpu.js, uCurve).
   const bend = (shape, t) => {
     const u = Math.min(1, Math.max(0, 1 - t));
@@ -265,6 +273,7 @@
   let params = fromSaved(saved.glass);
   let shape = cleanShape(saved.glassShape);
   let transparency = cleanTransparency(saved.glassTransparency);
+  let engine = cleanEngine(saved.glassEngine);
   // LIGHT glass paints a surface with one plain blur and a painted edge and builds no SVG filter. Realistic is light while Refraction
   // is 0 (nothing to bend, see the header), and also while the window itself is frosted (Settings > Theme > Frosted window, js/frost.js
   // puts .frost on <html>): Windows draws that desktop blur behind the whole window, outside the page, so the filters and the graphics
@@ -273,7 +282,15 @@
   const hasFrost = () => !!(root.classList && root.classList.contains && root.classList.contains('frost'));
   let frostNow = hasFrost(); // js/frost.js runs before this file, so the first paint already knows; frost.js calls AulaGlass.syncFrost() after that
   const isLight = () => params.amount === 0 || frostNow;
-  const syncClass = () => root.classList.toggle('glass-normal', on && isLight()); // css/glass-normal.css (the light paint) reads it; Classic and a bending Realistic never carry it
+  // The iOS 27 engine is drawing: it is picked, the glass is on, its file is there, and the graphics card (when it is the one drawing) took its shader. If the card refuses the
+  // shader the original carries on drawing, and then nothing of iOS 27 is half-applied: no class, no extra diffusion.
+  const ios27Now = () => on && engine === 'ios27' && !!E27 && !(gpu && gpu.engine() !== 'ios27');
+  // The blur behind a surface: as set, and with iOS 27's extra diffusion when that engine is drawing (the same number in the SVG filters, the light paint and the shader).
+  const frost = (b) => (ios27Now() ? E27.diffuse(b) : b);
+  const syncClass = () => {
+    root.classList.toggle('glass-normal', on && isLight()); // css/glass-normal.css (the light paint) reads it; Classic and a bending Realistic never carry it
+    root.classList.toggle('ag-ios27', ios27Now()); // css/glass-engine27.css reads it; the original engine never carries it
+  };
 
   // Realistic is drawn by the graphics card: the renderer (js/glass-gpu.js) and what it may not take. It draws the surfaces that sit on the page; these bend HTML (the
   // controls and text under them, which a canvas below the page cannot see), so they keep their SVG filters.
@@ -295,7 +312,9 @@
       },
     });
     if (!gpu) gpuFailed = true;
+    else if (engine === 'ios27' && E27) gpu.setEngine('ios27'); // false when this card refuses the shader: the original draws and ios27Now() is false
     root.classList.toggle('glass-gpu', !!gpu);
+    syncClass();
   }
   function stopGpu() {
     if (gpu) gpu.destroy();
@@ -334,7 +353,7 @@
   // measuring. Realistic removes it again, because there each surface carries its own.
   // Realistic without bending keeps Realistic's own scale (a point of the slider is a pixel of blur, as inside its filters), so
   // dragging Refraction down to 0 does not change how frosted the glass looks.
-  const lightBlur = () => Math.round(params.blur * 10) / 10;
+  const lightBlur = () => Math.round(frost(params.blur) * 10) / 10;
   function applyNormal() {
     if (root.style) root.style.setProperty('--ag-filter', `blur(${lightBlur()}px)`);
   }
@@ -348,7 +367,7 @@
     // Realistic's boxes carry a little more frost than its controls (panelFrost), and keep it without the bending. A control has the
     // one blur of <html>, so nothing is set on it (and an old one is removed).
     if (el.style) {
-      if (panel) el.style.setProperty('--ag-filter', `blur(${Math.round((params.blur + panelFrost(true)) * 100) / 100}px)`);
+      if (panel) el.style.setProperty('--ag-filter', `blur(${Math.round(frost(params.blur + panelFrost(true)) * 100) / 100}px)`);
       else if (el.style.getPropertyValue('--ag-filter')) el.style.removeProperty('--ag-filter');
     }
   }
@@ -594,7 +613,7 @@
   function describe(w, h, radius, panel, lens, slider) {
     const r = Math.min(radius, w / 2, h / 2);
     const bezel = Math.min(params.bezel * (panel ? PANEL.bezel : 1) * (slider ? SLIDER.bezel : 1), Math.min(w, h) / 2);
-    const blur = slider ? Math.round(params.blur * SLIDER.blur * 100) / 100 : Math.round((params.blur + panelFrost(panel)) * 100) / 100;
+    const blur = slider ? Math.round(params.blur * SLIDER.blur * 100) / 100 : Math.round(frost(params.blur + panelFrost(panel)) * 100) / 100;
     const { amount, ca } = rim(w, h, panel, slider);
     const kind = slider ? 'slider' : panel ? 'panel' : lens; // which reflection the filter ends with (see lensRim)
     const g2 = g2Of(w, h, radius); // the corner (js/g2.js): the same one the surface's element wears
@@ -1115,6 +1134,14 @@
     SHAPES,
     DEFAULT_SHAPE,
     cleanShape,
+    ENGINES,
+    DEFAULT_ENGINE,
+    cleanEngine,
+    // The engine that was picked, and the one that is really drawing (they differ when this card refuses the iOS 27 shader, and while the glass is off).
+    engine: () => engine,
+    engineActive: () => (ios27Now() ? 'ios27' : 'original'),
+    // True only when it is known that iOS 27 is picked and cannot draw: its file is missing, or the graphics card that is drawing refused its shader.
+    engineBlocked: () => on && engine === 'ios27' && (!E27 || !!(gpu && gpu.engine() !== 'ios27')),
     bend,
     shape: () => shape,
     DEFAULT_TRANSPARENCY,
@@ -1160,6 +1187,18 @@
       shape = next;
       maps.clear(); // the bending maps were drawn for the old shape
       if (on && !isLight()) repaintAll();
+    },
+    // The glass engine (original or ios27). Anything else is the original. Every surface is painted again, because the blur behind it and the shader that draws it change.
+    // It returns the engine that is drawing afterwards, so the settings page can say so when this card cannot draw iOS 27.
+    setEngine(next) {
+      next = cleanEngine(next);
+      if (next !== engine) {
+        engine = next;
+        if (gpu) gpu.setEngine(engine === 'ios27' && E27 ? 'ios27' : 'classic');
+        syncClass();
+        if (on) repaintAll();
+      }
+      return ios27Now() ? 'ios27' : 'original';
     },
     // How see-through the tint is (0 to 100, 50 as it always was). Anything else is the default. Plain CSS: nothing is repainted.
     setTransparency(next) {

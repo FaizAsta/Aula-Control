@@ -22,6 +22,7 @@
   <link rel="stylesheet" href="css/glass-normal.css">
   <link rel="stylesheet" href="css/glass-bend.css">
   <link rel="stylesheet" href="css/glass-gpu.css">
+  <link rel="stylesheet" href="css/glass-engine27.css">
   <link rel="stylesheet" href="css/glass-motion.css">
   <link rel="stylesheet" href="css/glass-ios27.css">
   <link rel="stylesheet" href="css/glass-frost.css">
@@ -43,6 +44,7 @@
   <script src="js/theme.js"></script>
   <script src="js/frost.js"></script>
   <script src="js/g2.js"></script>
+  <script src="js/glass-engine27.js"></script>
   <script src="js/glass-gpu.js"></script>
   <script src="js/glass.js"></script>
 </head>
@@ -553,6 +555,16 @@
             <section class="set" id="glassSection" hidden>
               <h2>Liquid glass</h2>
               <div class="group">
+                <!-- The glass engine: Original is the glass the app has always had, iOS 27 is the newer Liquid Glass (js/glass-engine27.js). Not one of the four numbers: saved on its own (prefs.glassEngine). -->
+                <div class="srow">
+                  <div class="srow-text"><b>Glass engine</b><p class="hint" id="glassEngineHint">Original is the glass the app has always had. iOS 27 draws the newer Liquid Glass: a lens that bends the picture like real glass, more diffusion, a darker rim and sharper highlights.</p></div>
+                  <div class="srow-ctl">
+                    <div class="seg seg-2 seg-edge" id="segGlassEngine" style="--n:2" role="radiogroup" aria-label="Glass engine">
+                      <button class="seg-btn" role="radio" data-glass-engine="original" type="button">Original</button>
+                      <button class="seg-btn" role="radio" data-glass-engine="ios27" type="button">iOS 27</button>
+                    </div>
+                  </div>
+                </div>
                 <!-- Four ready-made looks. The sliders below stay hidden until Customise is pressed; moving one makes the look "custom" (no button lit). -->
                 <div class="srow">
                   <div class="srow-text"><b>Glass style</b><p class="hint" id="glassPresetHint">Pick a look for the glass.</p></div>
@@ -668,16 +680,12 @@
               <h2>Diagnostics</h2>
               <div class="group">
                 <div class="srow">
-                  <div class="srow-text"><b>Connection log</b><p class="hint">What the app saw while looking for the keyboard: which interface answered and what each one said.</p></div>
-                  <div class="srow-ctl"><button class="btn small ghost" id="devLog" type="button">Save log</button></div>
+                  <div class="srow-text"><b>All logs</b><p class="hint">One file with everything a developer needs: the compatibility report, the connection log and the whole traffic recording. Nothing personal: keyboard reports only, never what you type.</p></div>
+                  <div class="srow-ctl"><button class="btn small ghost" id="devAllLogs" type="button">Save all logs</button></div>
                 </div>
                 <div class="srow">
                   <div class="srow-text"><b>Add another keyboard</b><p class="hint">Try a keyboard that speaks the F75 protocol but has other USB ids: add its ids to a small list. Nothing is written to it before you change a setting.</p></div>
                   <div class="srow-ctl"><button class="btn small ghost" id="devCustom" type="button">Open custom devices file</button></div>
-                </div>
-                <div class="srow">
-                  <div class="srow-text"><b>Compatibility report</b><p class="hint">Everything a developer needs to add support for a keyboard this app does not know, and nothing personal.</p></div>
-                  <div class="srow-ctl"><button class="btn small ghost" id="devReport" type="button">Save compatibility report</button></div>
                 </div>
               </div>
             </section>
@@ -699,13 +707,13 @@
                 </div>
               </div>
               <div class="help-body cap-body">
-                <div class="help-head"><span class="hint cap-info" id="capInfo" aria-live="polite"></span><span class="help-btns"><button class="btn ghost small" id="capFolder" type="button">Open folder</button><button class="btn ghost small" id="capCopy" type="button">Save a copy</button><button class="btn ghost small" id="capClear" type="button">Delete old captures</button></span></div>
+                <div class="help-head"><span class="hint cap-info" id="capInfo" aria-live="polite"></span><span class="help-btns"><button class="btn ghost small" id="capFolder" type="button">Open folder</button><button class="btn ghost small" id="capClear" type="button">Delete old captures</button></span></div>
                 <details class="cap-live" id="capLive">
                   <summary>Show the last lines</summary>
                   <div class="help-head"><span class="hint cap-state" id="capTailInfo"></span><span class="help-btns"><button class="btn ghost small" id="capRefresh" type="button">Refresh</button></span></div>
                   <pre class="cap-tail" id="capTail" tabindex="0"></pre>
                 </details>
-                <p class="hint">Send the newest file to the developer. It holds keyboard reports only, never what you type.</p>
+                <p class="hint">Save all logs (Diagnostics, above) puts this whole recording into the one file to send to the developer. It holds keyboard reports only, never what you type.</p>
               </div>
             </section>
 

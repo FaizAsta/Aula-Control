@@ -277,7 +277,8 @@
         return () => listeners.delete(fn);
       },
       openFolder: () => (host ? host.openFolder() : Promise.resolve(false)),
-      saveCopy: () => (host ? host.saveCopy() : Promise.resolve(false)),
+      /** Saves `text` (the page's part of the file with all logs) and this run's whole recording after it, as one file. */
+      saveAll: (text) => (host && host.saveAll ? host.saveAll(text) : Promise.resolve(false)),
       clearOld: () => (host ? host.clearOld() : Promise.resolve(0)),
       openOfficial: () => (host ? host.openOfficial() : Promise.resolve({ ok: false })),
       closeOfficial: () => host && host.closeOfficial && host.closeOfficial(),

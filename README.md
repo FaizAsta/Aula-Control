@@ -65,6 +65,7 @@ Battery, lighting effects, per-key RGB and a live preview.
 ## New: Liquid glass UI
 
 - Panels and buttons become glass that blurs the picture behind them. **Classic** is still the default.
+- Sliders and switches are liquid glass in both styles: a white thumb that turns into a clear lens while you hold it (ported from [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass), Apache 2.0, see `src/js/lg-switch-LICENSE.txt`). They need WebGL; without it you get the plain slider.
 - Looks best with a background picture (Settings > Theme).
 - On an older computer, set **Refraction** to 0 under **Customise** for much lighter glass. Switch back to **Classic** there any time.
 - **Edge shape** under **Customise**: **Circle** (soft, round bend, the default) or **Squircle** (flat middle, bend packed against the edge).
@@ -211,7 +212,7 @@ All pictures show the Liquid glass UI over a background photo, with a simulated 
 
 - Close the official AULA driver. Only one program can use the keyboard at a time.
 - Lighting works over the 2.4G dongle (best) or USB-C cable. Bluetooth only gives the battery level.
-- **F75 Max screen over the 2.4G dongle** is not possible yet: nothing known says how a picture reaches the keyboard that way. **Settings > Debugging > F75 Max screen > Check the screen** shows whether the dongle offers an interface for pictures (it only reads, it sends nothing). Save the compatibility report there and send it on Discord.
+- **F75 Max screen over the 2.4G dongle** is not possible yet: nothing known says how a picture reaches the keyboard that way. **Settings > Debugging > F75 Max screen > Check the screen** shows whether the dongle offers an interface for pictures (it only reads, it sends nothing). Then press **Settings > Debugging > Diagnostics > Save all logs** and send that one file on Discord.
 - The red low-battery light is written by the app, so it only works while Aula Control is running. Hidden in the tray is fine; if you quit the app, nothing watches the battery. Turn on **Start with Windows** in Settings, App to keep it running. Hover the tray icon to see what the app uses right now (CPU and memory, measured by Electron).
 
 ## Other keyboards and what every code means
@@ -225,7 +226,7 @@ All pictures show the Liquid glass UI over a background photo, with a simulated 
 
 - Always on: every report between a program and the keyboard, both ways, on the 2.4G dongle and the USB-C cable (F75, F75 Max, F75 HE). It keeps recording while the window is in the background or hidden in the tray.
 - Files are in the app's data folder, `captures/`, one text file per run (`aula-capture-<date>_<time>.txt`). Old ones are deleted past 40 files or 120 MB. Keystrokes are never recorded, only AULA's vendor interfaces.
-- **Settings > Debugging > Traffic recorder**: switch it off, open the folder, save a copy, see the last lines. Send the newest file on Discord. **Save compatibility report** includes its last 200 lines.
+- **Settings > Debugging > Traffic recorder**: switch it off, open the folder, see the last lines. **Save all logs** (Settings > Debugging > Diagnostics) puts the whole recording, the compatibility report and the connection log into one file: send that file on Discord.
 - **Open official driver and record** opens AULA's web driver (hub.aulacn.com) in its own window and records everything it sends. Aula Control lets go of the keyboard while that window is open.
 - A native AULA program on the computer cannot be recorded fully: only what the keyboard answers it is seen (**Also listen to other programs**), not what it sends. Use the web driver for a complete picture.
 

@@ -133,6 +133,7 @@
   if (G) prefs.glass = G.fromSaved(prefs.glass); // the four Liquid glass sliders (the old Blur glass numbers are the Default look now)
   if (G) prefs.glassTransparency = G.cleanTransparency(prefs.glassTransparency); // Customise > Transparency (0 to 100, 50 is the usual tint); saved on its own like the edge shape
   if (G) prefs.glassShape = G.cleanShape(prefs.glassShape); // Customise > Edge shape (circle or squircle); not one of the four numbers, so a look button does not change it
+  if (G) prefs.glassEngine = G.cleanEngine(prefs.glassEngine); // Glass engine (original or ios27); saved on its own, a look button and Reset do not change it
   delete prefs.glassType; // the old Normal / Realistic choice: Realistic is the only Liquid glass now, so the key is dropped on the next save
   // Keyboard model: decides the preview layout and which LED each key is. Unknown or missing falls back to the F75.
   // What the keyboard picture shows: 'live' (follows the keyboard, the original behaviour) or 'picture' (just the board).
@@ -1359,10 +1360,14 @@
   const BT_PATTERN = 'AULA|F75|F87';
   const SOURCES = { dongle: '2.4G dongle', usb: 'USB-C cable', demo: 'Demo keyboard', bluetooth: 'Bluetooth, via Windows' };
 
+  /** What the Battery page shows: the F75 session, or the F75 Max's / F75 HE's own battery while one of them is on screen (max-ui.js). */
+  const bat = () => (MXU && MXU.active() ? MXU.battery() : null) || session;
+
   function renderBattery() {
-    const b = session.battery;
+    const src = bat();
+    const b = src.battery;
     const p = b.percent;
-    const chg = session.charging;
+    const chg = src.charging;
     $('#gauge').dataset.s = batState(p);
     $('#gauge').dataset.chg = chg ? '1' : '';
     $('#gauge').dataset.unk = chg && p === null ? '1' : '';
@@ -1375,25 +1380,27 @@
     let est = '';
     if (rate && p < 100 && (chg || p > 0)) est = chg ? `${B.duration((100 - p) / rate)} until full` : `${B.duration(p / rate)} left`;
     $('#gLbl').textContent = est || (p === 100 ? (chg ? 'Fully charged' : 'Full') : chg ? 'Charging' : p === null ? 'No reading yet' : p <= 10 ? 'Charge soon' : p <= 25 ? 'Getting low' : 'Good');
-    $('#gStatus').textContent = chg ? (session.onCable || session.cablePlugged ? 'USB-C cable connected' : 'The level is rising, so the keyboard is charging') : p === null ? '' : 'Running on battery';
+    $('#gStatus').textContent = chg ? (src.onCable || src.cablePlugged ? 'USB-C cable connected' : 'The level is rising, so the keyboard is charging') : p === null ? '' : 'Running on battery';
     $('#swFull').setAttribute('aria-checked', prefs.full ? 'true' : 'false');
     $('#swLowLight').setAttribute('aria-checked', prefs.lowLight ? 'true' : 'false');
+    $('#swLowLight').closest('.field').hidden = src.redLight === false; // the red breathing light is the F75's; the Max and the HE do not have it
     $('#lowLightHint').textContent = `${
-      session.lowLight ? 'The keyboard is breathing red because the battery is low. Your own lighting comes back when you plug in the cable. ' : ''
+      src.lowLight ? 'The keyboard is breathing red because the battery is low. Your own lighting comes back when you plug in the cable. ' : ''
     }${LOW_LIGHT_NOTE}`;
     $('#batSource').textContent = b.source ? SOURCES[b.source] || b.source : '—';
     renderBatteryAge();
 
     let hint = '';
-    if (chg && !session.onCable) {
+    if (chg && !src.onCable) {
       if (p === 100) hint = 'Fully charged. You can unplug the cable.';
-      else if (session.cablePlugged) hint = 'USB-C cable detected, so the keyboard is charging. The level is read every few seconds and goes up as it charges.';
+      else if (src.cablePlugged) hint = 'USB-C cable detected, so the keyboard is charging. The level is read every few seconds and goes up as it charges.';
       else hint = 'Charging. The level is read every few seconds and goes up as the keyboard charges.';
     }
     else if (chg && p === null) hint = 'Plugged in over USB-C, so the keyboard is charging. The cable has no battery report, so there is no percentage and no fully charged alert. Switch the keyboard to the 2.4G dongle (leave the cable plugged in to charge) to see the level rise.';
     else if (chg && b.source !== 'usb') hint = 'Charging over USB-C. The percentage is the last reading; the cable does not report it live. Switch to the 2.4G dongle to read it.';
     else if (p === null) {
-      if (session.link === 'feature') hint = 'The USB-C cable has no battery report. Switch the keyboard to the 2.4G dongle to read it.';
+      if (src.hint !== undefined) hint = src.hint;
+      else if (session.link === 'feature') hint = 'The USB-C cable has no battery report. Switch the keyboard to the 2.4G dongle to read it.';
       else if (session.mode === 'wired') hint = 'Some keyboards do not report battery over the USB-C cable. Switch to the 2.4G dongle to read it.';
       else if (!session.connected) hint = host ? 'Connect the keyboard, or pair it over Bluetooth so Windows can report its battery.' : 'Connect the keyboard to read its battery.';
     }
@@ -1439,7 +1446,7 @@
   }
 
   function renderBatteryAge() {
-    const b = session.battery;
+    const b = bat().battery;
     $('#batAge').textContent = b.at ? ago(Date.now() - b.at) : '—';
   }
 
@@ -1453,10 +1460,11 @@
 
   // The history the charts draw. The demo keyboard has none, so it gets a made-up week (never saved) to show the layout.
   function histData() {
-    const h = session.history;
-    if (h.length >= 2 || session.mode !== 'demo') return h;
+    const src = bat();
+    const h = src.history;
+    if (h.length >= 2 || src.mode !== 'demo') return h;
     const now = Math.floor(Date.now() / B.HOUR * 2) * (B.HOUR / 2);
-    const pNow = session.battery.percent ?? 78;
+    const pNow = src.battery.percent ?? 78;
     const phase0 = (100 - pNow) / 0.95; // hours since the last full charge, so the last point meets the live reading
     const out = [];
     for (let k = 336; k >= 0; k--) {
@@ -1479,9 +1487,10 @@
   function renderChart() {
     const now = Date.now();
     const hist = histData();
-    const p = session.battery.percent;
-    const chg = session.charging;
-    $('#histClear').hidden = !session.history.length;
+    const src = bat();
+    const p = src.battery.percent;
+    const chg = src.charging;
+    $('#histClear').hidden = !src.history.length;
     const sig = [histDay, hist.length, hist.length ? hist[hist.length - 1].t : 0, p, chg ? 1 : 0, Math.floor(now / 60000)].join(':');
     if (sig === chartSig) return;
     chartSig = sig;
@@ -1683,6 +1692,7 @@
       rng.style.setProperty('--pf', (v - +rng.min) / (+rng.max - +rng.min));
       $(`#${rng.id}Val`).textContent = `${v}${GLASS_UNITS[k]}`;
     }
+    renderGlassEngine();
     renderGlassTransparency();
     renderGlassShape();
     renderGlassPreset();
@@ -1695,6 +1705,19 @@
     if (+rng.value !== v) rng.value = v;
     rng.style.setProperty('--pf', (v - +rng.min) / (+rng.max - +rng.min));
     $('#gTransparencyVal').textContent = `${v}${TRANSPARENCY_UNIT}`;
+  }
+  // Glass engine: the lit button is the saved engine. If iOS 27 is picked but this computer's graphics card could not take its shader, the original is the one
+  // drawing, and the hint says so instead of leaving the button lit as if nothing had happened.
+  const GLASS_ENGINE_HINT = 'Original is the glass the app has always had. iOS 27 draws the newer Liquid Glass: a lens that bends the picture like real glass, more diffusion, a darker rim and sharper highlights.';
+  const GLASS_ENGINE_BLOCKED = 'iOS 27 could not start on this computer, so the original glass is drawing.';
+  function renderGlassEngine() {
+    const seg = $('#segGlassEngine');
+    if (!seg) return;
+    const btns = $$('.seg-btn', seg);
+    for (const b of btns) b.setAttribute('aria-checked', b.dataset.glassEngine === prefs.glassEngine ? 'true' : 'false');
+    seg.style.setProperty('--i', Math.max(0, btns.findIndex((b) => b.dataset.glassEngine === prefs.glassEngine)));
+    const hint = $('#glassEngineHint');
+    if (hint) hint.textContent = G.engineBlocked() ? GLASS_ENGINE_BLOCKED : GLASS_ENGINE_HINT;
   }
   // Customise > Edge shape: the lit button is the saved shape.
   function renderGlassShape() {
@@ -1742,6 +1765,7 @@
       const calm = calmSwitch();
       prefs.style = style;
       savePrefs();
+      G.setEngine(prefs.glassEngine); // first, so the numbers below are painted once, by the engine that will draw them
       G.setParams(prefs.glass);
       G.setTransparency(prefs.glassTransparency);
       G.setShape(prefs.glassShape);
@@ -2309,8 +2333,53 @@
   }
 
   let ifaceBusy = false;
+  /** The USB devices the app can see, one line each with its usages, for the reports. Read from descriptors the keyboard already publishes; nothing is sent. */
+  async function usbDeviceLines() {
+    const lines = [];
+    try {
+      const list = prefs.demo ? [] : await W.listPermitted();
+      if (!list.length) lines.push('  none');
+      for (const d of list) {
+        lines.push(`  ${d.id}  "${d.name}"  ${d.known ? `known as ${d.known}, ${d.supported ? 'supported' : 'NOT supported'}` : `not in the known list${d.why ? `, NOT supported: ${d.why}` : ''}`}  feature report 0x06: ${d.feature === null ? 'unknown' : d.feature ? 'declared' : 'not declared'}`);
+        for (const c of d.collections) lines.push(`      usage page ${c.usagePage}, usage ${c.usage}${c.reports ? `  ${c.reports}` : ''}`);
+      }
+    } catch (err) {
+      lines.push(`  could not list devices: ${err.message}`);
+    }
+    return lines;
+  }
+
+  /**
+   * The text of the Connection log. The F75 (dongle or cable) is driven by the engine session, which logs every interface it tries. The F75 HE and the
+   * F75 Max are driven by their own sessions (max-ui.js), which never write to that log, so with one of them plugged in it was empty and Save log only
+   * said "Nothing has been logged yet". Then the log is built from what the app does know: the interfaces it can see, and the traffic recorder's last
+   * lines (which carry those sessions' own notes: status, jobs, the keyboard seen or gone).
+   */
+  async function buildConnectionLog(opts = {}) {
+    const own = session.exportLog();
+    if (own) return own;
+    // Inside the one file with all logs the interfaces are in the compatibility report and the recorder's lines are the traffic recording.
+    if (opts.combined) return 'The F75 session has not tried any interface: a keyboard with a driver of its own (F75 HE, F75 Max) is run from there, and that keeps no log here. What it did is in the traffic recording (section 3).';
+    const lines = [
+      `Aula Control ${$('#verText') ? $('#verText').textContent : ''}`.trim(),
+      `Date: ${new Date().toISOString()}`,
+      `Model selected in the app: ${L.modelName(prefs.model)}${prefs.modelSet ? ' (chosen by hand)' : ' (automatic)'}`,
+      '',
+      'The F75 session has not tried any interface: a keyboard with a driver of its own (F75 HE, F75 Max) is run from there, and that keeps no log here.',
+      '',
+      'USB devices visible to the app:',
+      ...(await usbDeviceLines()),
+    ];
+    try {
+      if (window.AulaCapture && window.AulaCapture.reportText) lines.push(await window.AulaCapture.reportText(300));
+    } catch (_) {
+      /* the log is still useful without it */
+    }
+    return lines.join('\n');
+  }
+
   /** A plain-text report on what is plugged in and how this app got on with it, for adding support for a model. */
-  async function buildCompatReport() {
+  async function buildCompatReport(opts = {}) {
     const s = session;
     const lines = [
       `Aula Control ${$('#verText') ? $('#verText').textContent : ''}`.trim(),
@@ -2325,16 +2394,7 @@
       '',
       'USB devices visible to the app (ids, usages and report sizes come from the descriptor the keyboard already publishes; nothing was sent to it for this):',
     ];
-    try {
-      const list = prefs.demo ? [] : await W.listPermitted();
-      if (!list.length) lines.push('  none');
-      for (const d of list) {
-        lines.push(`  ${d.id}  "${d.name}"  ${d.known ? `known as ${d.known}, ${d.supported ? 'supported' : 'NOT supported'}` : `not in the known list${d.why ? `, NOT supported: ${d.why}` : ''}`}  feature report 0x06: ${d.feature === null ? 'unknown' : d.feature ? 'declared' : 'not declared'}`);
-        for (const c of d.collections) lines.push(`      usage page ${c.usagePage}, usage ${c.usage}${c.reports ? `  ${c.reports}` : ''}`);
-      }
-    } catch (err) {
-      lines.push(`  could not list devices: ${err.message}`);
-    }
+    lines.push(...(await usbDeviceLines()));
     await loadCustomDevices();
     if (customInfo.devices.length || customInfo.problems.length) {
       lines.push('', `Keyboards added by hand${customInfo.file ? ` (${customInfo.file})` : ''}:`);
@@ -2350,15 +2410,46 @@
     } catch (_) {
       /* the report is still useful without it */
     }
-    const log = s.exportLog();
-    lines.push('', 'Connection log:', log || '  (empty)');
+    // Other scripts can add a few lines of their own to the report: window.aulaReportNotes.push(() => 'text') (a function that returns '' adds nothing).
+    for (const note of window.aulaReportNotes || []) {
+      try {
+        const text = typeof note === 'function' ? note() : '';
+        if (text) lines.push('', String(text));
+      } catch (_) {
+        /* the report is still useful without it */
+      }
+    }
+    // On its own the report carries the connection log and the recorder's last lines. Inside the one file with all logs they are sections 2 and 3.
+    if (!opts.combined) lines.push('', 'Connection log:', s.exportLog() || '  (empty)');
     // The traffic recorder (js/capture-ui.js): where the full recording is, and its last lines, so one file says what went over the link.
     try {
-      if (window.AulaCapture && window.AulaCapture.reportText) lines.push(await window.AulaCapture.reportText(200));
+      if (window.AulaCapture && window.AulaCapture.reportText) lines.push(await window.AulaCapture.reportText(opts.combined ? 0 : 200));
     } catch (_) {
       /* the report is still useful without it */
     }
     return lines.join('\n');
+  }
+
+  /**
+   * ONE text with everything that used to be saved separately: the compatibility report (1), the connection log (2). The desktop app adds this run's
+   * whole traffic recording after it as section 3 (main.js, capture:save-all), so there is a single file to send instead of three.
+   */
+  async function buildAllLogs() {
+    const bar = '='.repeat(72);
+    const version = $('#verText') ? $('#verText').textContent : '';
+    const section = (title) => ['', bar, title, bar];
+    return [
+      bar,
+      `AULA CONTROL - ALL LOGS${version ? ` (${version})` : ''}`,
+      `Created: ${new Date().toISOString()}`,
+      'In this file: 1. compatibility report, 2. connection log, 3. traffic recording.',
+      'No personal data: keyboard reports only, never what you type.',
+      bar,
+      ...section('1. COMPATIBILITY REPORT'),
+      await buildCompatReport({ combined: true }),
+      ...section('2. CONNECTION LOG'),
+      await buildConnectionLog({ combined: true }),
+    ].join('\n');
   }
 
   /** Diagnostics: where the F75 Max screen can be reached. Reads the interface list only. */
@@ -2554,7 +2645,6 @@
     if (p === 'debug') refreshIfaces(); // the list of interfaces is current when the page opens
   }
   function setTab(t) {
-    if (MXU && MXU.active() && t === 'battery') return; // the Max's battery sits in the header chip; the F75 panel does not apply
     if (t === 'tft' && !tftTabOn()) return; // only an F75 Max has a TFT Editor
     // Panels slide in from the side the new tab sits on.
     const panels = $('.panels');
@@ -2619,6 +2709,16 @@
     if (btn.classList.contains('is-busy')) return;
     const read = async () => {
       let p = null;
+      if (MXU && MXU.active()) {
+        // F75 Max / F75 HE: read through their 2.4G dongle (there is nothing to ask over the cable or Bluetooth)
+        try {
+          p = await MXU.battery().poll();
+        } catch (_) {
+          p = null;
+        }
+        if (p === null) toast('The keyboard did not report a battery level. Over USB-C some keyboards do not; try the 2.4G dongle.', 'warn', 7000);
+        return p !== null;
+      }
       if (session.ready) {
         try {
           p = await session.pollBattery();
@@ -2739,6 +2839,26 @@
       lowLightBusy = false;
       scheduleRender();
     }
+  }
+
+  // F75 Max / F75 HE: the same low battery and fully charged alerts, from the level their screen shows (max-ui.js). The Battery page is the
+  // app's own panel, so while it is open it is drawn again when a new level arrives (the screen's own redraw does not reach it).
+  const maxLast = new WeakMap();
+  let maxFullArmed = true;
+  function onMaxBattery(sess) {
+    if (!MXU || !MXU.active() || MXU.max !== sess) return;
+    if (tab === 'battery') scheduleRender();
+    const info = MXU.battery();
+    const p = info ? info.battery.percent : null;
+    if (p === null || info.mode === 'demo') return;
+    checkLowBattery(p);
+    if (p <= 90) maxFullArmed = true;
+    const was = maxLast.get(sess);
+    if (was !== undefined && was < 100 && p >= 100 && maxFullArmed) {
+      maxFullArmed = false;
+      onFullyCharged(info.battery);
+    }
+    maxLast.set(sess, p);
   }
 
   // Fully charged: the engine says so once per charge, when a reading reaches 100 after a lower one.
@@ -2876,7 +2996,7 @@
     // battery
     $('#batRefresh').addEventListener('click', readBatteryNow);
     $('#histClear').addEventListener('click', () => {
-      session.clearHistory();
+      bat().clearHistory();
       chartSig = '';
       render();
     });
@@ -2922,12 +3042,27 @@
     const withTask = (sel, fn) => (MO ? MO.task($(sel), fn) : fn());
     $('#devList').addEventListener('click', refreshIfaces);
     $('#maxReachBtn').addEventListener('click', checkMaxScreen);
-    // What the app saw while looking for the keyboard (which interface answered, what each one said), for troubleshooting.
-    $('#devLog').addEventListener('click', async () => {
-      const text = session.exportLog();
-      if (!text) return toast('Nothing has been logged yet.', 'warn');
-      const ok = await saveText(`aula-connection-log-${new Date().toISOString().slice(0, 10)}.txt`, text);
-      if (ok) toast('Log saved.', 'ok');
+    // One file with all the logs (compatibility report, connection log, traffic recording), for troubleshooting and for adding support for a keyboard.
+    let allLogsBusy = false;
+    $('#devAllLogs').addEventListener('click', async () => {
+      if (allLogsBusy) return;
+      allLogsBusy = true;
+      try {
+        const text = await buildAllLogs();
+        const C = window.AulaCapture;
+        let ok;
+        if (C && C.hasHost && C.saveAll) {
+          ok = await C.saveAll(text); // the desktop app adds the whole traffic recording as section 3
+        } else {
+          const bar = '='.repeat(72);
+          ok = await saveText(`aula-all-logs-${new Date().toISOString().slice(0, 10)}.txt`, `${text}\n\n${bar}\n3. TRAFFIC RECORDING\n${bar}\n(not available here: the traffic recorder is part of the desktop app)\n`);
+        }
+        if (ok) toast('Saved: one file with everything. It contains no personal data.', 'ok');
+      } catch (_) {
+        toast('Could not save the file. Check that the folder can be written to.', 'bad');
+      } finally {
+        allLogsBusy = false;
+      }
     });
     // theme: Settings has the three choices (dark, light, system)
     for (const b of $$('#segTheme .seg-btn')) b.addEventListener('click', () => setTheme(b.dataset.themePref));
@@ -2949,6 +3084,14 @@
         G.setParams(prefs.glass);
         savePrefs();
         renderStyle(); // the sliders below follow the look, so Customise starts from it
+      });
+    }
+    for (const b of $$('#segGlassEngine .seg-btn')) {
+      b.addEventListener('click', () => {
+        prefs.glassEngine = G.cleanEngine(b.dataset.glassEngine);
+        G.setEngine(prefs.glassEngine);
+        savePrefs();
+        renderStyle();
       });
     }
     for (const b of $$('#segGlassShape .seg-btn')) {
@@ -3114,10 +3257,12 @@
     });
     renderTheme();
     if (G) {
+      G.setEngine(prefs.glassEngine);
       G.setParams(prefs.glass);
       G.setTransparency(prefs.glassTransparency);
       G.setShape(prefs.glassShape);
       G.set(prefs.style === 'glass'); // glass.js already read the saved choice before the first paint; this keeps the two in step
+      setTimeout(renderGlassEngine, 1500); // the graphics card has taken or refused the iOS 27 shader by now: the hint tells which
     }
     renderStyle();
     renderStageBg();
@@ -3145,11 +3290,6 @@
         toast(r.ok ? 'The list of extra keyboards is open. Save it, and the app picks it up within a few seconds.' : `Could not open it: ${r.message || 'unknown error'}${r.file ? ` (${r.file})` : ''}`, r.ok ? 'info' : 'bad', 8000);
       });
     }
-    $('#devReport').addEventListener('click', async () => {
-      const text = await buildCompatReport();
-      const ok = await saveText(`aula-compatibility-report-${new Date().toISOString().slice(0, 10)}.txt`, text);
-      if (ok) toast('Report saved. It contains no personal data.', 'ok');
-    });
     $('#swKeep').addEventListener('click', () => {
       session.setKeep(!session.keepEnabled);
       toast(session.keepEnabled ? 'Your settings will be put back if the keyboard resets.' : 'The app will leave the keyboard as it finds it.', 'info');
@@ -3194,6 +3334,7 @@
       for (const sess of MXU.sessions) {
         sess.on('presence', scheduleRender);
         sess.on('busy', scheduleRender);
+        sess.on('battery', () => onMaxBattery(sess));
       }
     }
 

@@ -69,6 +69,7 @@ test('Settings: four pages, Keyboard first and Debugging last, each with its own
   // Theme page: the light / dark chooser first, then the one background panel (picture tiles, opacity)
   for (const id of ['id="segTheme"', 'id="themeHint"', 'id="bgPick"', 'id="bgFile"', 'id="bgOpacity"', 'id="bgPresets"']) within(id, theme, dbg);
   assert.ok(at('id="segTheme"') < at('id="bgPick"'), 'the light / dark chooser comes before the background');
-  // Debugging page: log, compatibility report, detected interfaces, connection help
-  for (const id of ['id="devLog"', 'id="devReport"', 'id="devList"', 'id="ifaces"', '<h2>Connection help</h2>']) within(id, dbg, foot);
+  // Debugging page: the one button that saves all logs, detected interfaces, connection help (the separate log / report buttons are gone)
+  for (const id of ['id="devAllLogs"', 'id="devList"', 'id="ifaces"', '<h2>Connection help</h2>']) within(id, dbg, foot);
+  for (const id of ['id="devLog"', 'id="devReport"', 'id="capCopy"']) assert.ok(!html.includes(id), `${id} is replaced by the one Save all logs button`);
 });
