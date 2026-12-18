@@ -117,6 +117,17 @@ test('boardLook: silence is black, a loud beat is bright, and the colour follows
   assert.ok(rainbow.rgb.some((v) => v > 0) && rainbow.rgb.every((v) => v >= 0 && v <= 255));
 });
 
+test('boardLook follows the loudness of music instead of sitting at full strength', () => {
+  const k = (level) => {
+    const an = new M.Analyzer({});
+    an.level = level;
+    return M.boardLook(an, { colorful: false, color: [255, 255, 255] }).k;
+  };
+  assert.ok(k(0.55) < k(0.7) && k(0.7) < k(0.85), `${k(0.55)} ${k(0.7)} ${k(0.85)}`);
+  assert.ok(k(0.55) < 0.6, `a lull is clearly dimmer: ${k(0.55)}`);
+  assert.equal(k(1), 1);
+});
+
 test('whyNotKeyed: only a missing keyboard stops it', () => {
   assert.match(M.whyNotKeyed(null), /Connect the keyboard/);
   assert.match(M.whyNotKeyed({ present: false, liveStart() {} }), /Connect the keyboard/);

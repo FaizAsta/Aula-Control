@@ -129,7 +129,7 @@ vec3 shade(vec2 p, float depth, vec2 n) {
   float fade = tt * tt * (3.0 - 2.0 * tt);
   float lit = pow(max(dl, 0.0), 1.3);
   float back = 0.7 * pow(max(-dl, 0.0), 1.3);
-  float mask = fade * min(1.0, uRimFloor + lit + back);
+  float mask = step(0.001, uRimK) * fade * min(1.0, uRimFloor + lit + back);
   if (mask > 0.0) {
     vec3 src = uBent > 0.5 ? o : backdrop(p - n * uPull);
     vec3 rc = clamp(mix(vec3(dot(src, LUM)), src, uRimSat) * uRimGain + uRimLift, 0.0, 1.0);
@@ -144,8 +144,9 @@ vec3 shade(vec2 p, float depth, vec2 n) {
   o *= 1.0 - uDark27 * mix(1.0, 0.8, pnl) * ring * away;
   // the highlights: a crisp line a pixel inside the rim on the edges that face the light, a fainter one on the far side, and a soft glow behind it
   float sl = pow(max(dl, 0.0), 2.0) + 0.55 * pow(max(-dl, 0.0), 2.0) + 0.1;
-  float line = exp(-pow((dpt - 0.85) / mix(0.55, 0.7, pnl), 2.0));
-  float glow = exp(-dpt / mix(3.2, 5.0, pnl));
+  float rk = max(uRimK, 0.001);
+  float line = step(0.001, uRimK) * exp(-pow((dpt / rk - 0.85) / mix(0.55, 0.7, pnl), 2.0));
+  float glow = step(0.001, uRimK) * exp(-dpt / (rk * mix(3.2, 5.0, pnl)));
   float hi = uHi27 * mix(1.0, 0.75, pnl);
   o = mix(o, vec3(1.0), clamp(line * sl * 0.9 * hi, 0.0, 1.0));
   o += (vec3(1.0) - o) * clamp(glow * sl * 0.16 * hi, 0.0, 1.0);

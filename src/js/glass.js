@@ -163,6 +163,16 @@
     const pic = Math.max(0, (op - 0.5) / 0.5) * LEG_FROM_PICTURE;
     return Math.round(Math.max(clear, pic) * 1000) / 1000;
   };
+  // Rim thickness (Settings > Theme > Liquid glass > Customise > Rim thickness): how thick the white rim of every surface is, in percent of
+  // the usual one. 100 is the look the glass always had, 0 has no white rim at all, 300 is three times as thick. It scales the reflection
+  // band of the filters and the shaders, their highlights, and the painted hairline (--ag-rimk on <html>, read by the CSS). Like the edge
+  // shape and Transparency it is not one of the four numbers, so it is saved on its own (prefs.glassRim, app.js).
+  const DEFAULT_RIM = 100;
+  const RIM_LIMITS = [0, 300];
+  const cleanRim = (v) => {
+    const n = (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '')) && Number.isFinite(+v) ? +v : DEFAULT_RIM;
+    return Math.min(RIM_LIMITS[1], Math.max(RIM_LIMITS[0], n));
+  };
   const TARGETS = [
     '.tabs, .tab-ind, .seg, .btn, .pill-btn', // controls
     '.select, .text-in, .color-pick, .win-btn, .day, .ka-chip, .ka-key', // dropdowns, inputs, window buttons, small buttons
@@ -273,6 +283,8 @@
   let params = fromSaved(saved.glass);
   let shape = cleanShape(saved.glassShape);
   let transparency = cleanTransparency(saved.glassTransparency);
+  let rimPct = cleanRim(saved.glassRim);
+  const rimK = () => rimPct / 100;
   let engine = cleanEngine(saved.glassEngine);
   // LIGHT glass paints a surface with one plain blur and a painted edge and builds no SVG filter. Realistic is light while Refraction
   // is 0 (nothing to bend, see the header), and also while the window itself is frosted (Settings > Theme > Frosted window, js/frost.js
@@ -333,9 +345,11 @@
     if (on) {
       root.style.setProperty('--ag-tint', String(tintScale(transparency)));
       root.style.setProperty('--ag-solid', String(solidScale(transparency)));
+      root.style.setProperty('--ag-rimk', String(rimK()));
     } else {
       root.style.removeProperty('--ag-tint');
       root.style.removeProperty('--ag-solid');
+      root.style.removeProperty('--ag-rimk');
     }
     syncLegible();
   }
@@ -453,7 +467,7 @@
   function rimSpec(w, h, lens) {
     const side = Math.min(w, h);
     const clamp = (v, [lo, hi]) => Math.min(hi, Math.max(lo, v));
-    const width = Math.round((clamp(side * RIM.widthShare, RIM.width) + (lens ? lensRim(lens).width : 0)) * 10) / 10;
+    const width = Math.round((clamp(side * RIM.widthShare, RIM.width) + (lens ? lensRim(lens).width : 0)) * rimK() * 10) / 10;
     const pull = Math.round(Math.min(clamp(side * RIM.pullShare, RIM.pull), side * 0.45) * 10) / 10; // never from beyond the middle
     return { width, pull };
   }
@@ -488,7 +502,7 @@
       const nx = e.nx;
       const ny = e.ny;
       const t = Math.min(1, Math.max(0, 1 - (Math.max(depth, 0) - 0.5) / width)); // 1 on the edge, 0 at the inner end of the band
-      const fade = t * t * (3 - 2 * t); // smooth, so the reflection has no hard inner line
+      const fade = width > 0 ? t * t * (3 - 2 * t) : 0; // smooth, so the reflection has no hard inner line; none at all with no rim
       const i = (y * mw + x) * 4;
       px[i] = Math.round(127.5 - nx * 127.5);
       px[i + 1] = Math.round(127.5 - ny * 127.5);
@@ -617,7 +631,7 @@
     const { amount, ca } = rim(w, h, panel, slider);
     const kind = slider ? 'slider' : panel ? 'panel' : lens; // which reflection the filter ends with (see lensRim)
     const g2 = g2Of(w, h, radius); // the corner (js/g2.js): the same one the surface's element wears
-    const key = `${w}x${h}r${Math.round(r)}b${bezel}|${blur}|${amount}|${ca}|${lens ? 'L' : ''}${slider ? 'S' : ''}${panel ? 'P' : ''}${shape === DEFAULT_SHAPE ? '' : '~' + shape}${g2Key(g2)}|${dpr()}`; // the default shape and corner keep the old key
+    const key = `${w}x${h}r${Math.round(r)}b${bezel}|${blur}|${amount}|${ca}|${lens ? 'L' : ''}${slider ? 'S' : ''}${panel ? 'P' : ''}${shape === DEFAULT_SHAPE ? '' : '~' + shape}${g2Key(g2)}${rimPct === DEFAULT_RIM ? '' : '!' + rimPct}|${dpr()}`; // the default shape and corner keep the old key
     return { r, bezel, blur, amount, ca, kind, shape, g2, key };
   }
   // The filter for a description, built if it does not exist yet (it starts with nobody using it).
@@ -956,7 +970,7 @@
     drop(el);
     el.style.removeProperty('--ag-filter');
     el.classList.add(panel ? 'ag-panel' : 'ag', 'ag-gpu');
-    gpu.set(el, { w, h, r: d.r, bezel: d.bezel, curve: SHAPES[d.shape], g2: d.g2, blur: d.blur, amount: d.amount, ca: d.ca, panel, rimW: spec.width, pull: spec.pull, rimGain: rr.gain, rimLift: rr.lift, rimFloor: rr.floor, rimSat: RIM.sat });
+    gpu.set(el, { w, h, r: d.r, bezel: d.bezel, curve: SHAPES[d.shape], g2: d.g2, blur: d.blur, amount: d.amount, ca: d.ca, panel, rimW: spec.width, rimK: rimK(), pull: spec.pull, rimGain: rr.gain, rimLift: rr.lift, rimFloor: rr.floor, rimSat: RIM.sat });
   }
   function paint(el, w, h, radius) {
     tagCorner(el, g2Of(w, h, radius)); // the element's own corner, so its tint and outline are the shape the glass is
@@ -1144,6 +1158,18 @@
     engineBlocked: () => on && engine === 'ios27' && (!E27 || !!(gpu && gpu.engine() !== 'ios27')),
     bend,
     shape: () => shape,
+    DEFAULT_RIM,
+    RIM_LIMITS,
+    cleanRim,
+    rimThickness: () => rimPct,
+    // How thick the white rim is (0 to 300, 100 as it always was). Anything else is the default.
+    setRim(next) {
+      next = cleanRim(next);
+      if (next === rimPct) return;
+      rimPct = next;
+      syncTint(); // the painted hairline
+      if (on && !isLight()) repaintAll(); // the reflection in the filters and the shader
+    },
     DEFAULT_TRANSPARENCY,
     TRANSPARENCY_LIMITS,
     cleanTransparency,

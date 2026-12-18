@@ -74,6 +74,7 @@
   let mounts = []; // one per effects grid: { grid, note, bar, seg, list, empty, tiles }
   let picked = null; // id of the custom effect that was picked last
   const watchers = []; // called with the new source whenever Stock / Custom changes (a custom effect's own controls follow it)
+  const pickWatchers = []; // called with the id of the custom effect that was just picked (the controls of the others give way)
 
   // ---------------------------------------------------------------- the switch
   const buttons = (m) => Array.from(m.seg.querySelectorAll('.seg-btn'));
@@ -187,6 +188,13 @@
     if (!e) return false;
     picked = id;
     for (const m of mounts) for (const [k, t] of m.tiles) t.b.setAttribute('aria-checked', k === id ? 'true' : 'false');
+    for (const f of pickWatchers) {
+      try {
+        f(id);
+      } catch (_) {
+        /* one watcher failing must not stop the pick */
+      }
+    }
     if (typeof e.select === 'function') e.select();
     return true;
   }
@@ -246,6 +254,10 @@
     },
     add,
     pick,
+    picked: () => picked, // id of the custom effect picked last, or null
+    onPick: (fn) => {
+      if (typeof fn === 'function') pickWatchers.push(fn);
+    },
     effects: () => effects.slice(),
   };
 })();

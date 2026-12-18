@@ -170,7 +170,7 @@ test('glass-normal.css: every rule starts with html.glass.glass-normal, so Class
 });
 
 test('glass-normal.css: the edge is painted (a hairline, a lit crescent top left, a bounce bottom right), in both themes', () => {
-  const css = noComments(src('css', 'glass-normal.css'));
+  const css = noComments(src('css', 'glass-normal.css')).replace(/calc\((-?[\d.]+px) \* var\(--ag-rimk, 1\)\)/g, '$1');
   const rule = (sel) => {
     const m = css.match(new RegExp(`${sel.replace(/[.[\]"=]/g, '\\$&')}\\s*\\{([^}]*)\\}`));
     assert.ok(m, `${sel} not found`);

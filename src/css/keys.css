@@ -246,7 +246,6 @@
 }
 
 .pk-img-ctl { display: flex; flex-direction: column; gap: 10px; }
-.pk-img-ctl > .btn { width: 100%; }
 .pk-img-ctl .hint { margin-top: 0; }
 .pk-img-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pk-img-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
@@ -267,8 +266,20 @@
   transition: box-shadow 0.15s;
 }
 .pk-img-stage.over { box-shadow: inset 0 0 0 2px var(--accent); }
-.pk-img-empty { margin: 0; padding: 0 18px; text-align: center; font-size: 14px; color: var(--muted); }
+.pk-img-empty { margin: 0; padding: 0 18px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; font-size: 14px; color: var(--muted); }
+.pk-img-empty p { margin: 0; }
+.pk-img-empty-ico { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; opacity: 0.8; }
 .pk-img-stage[data-has="true"] .pk-img-empty { display: none; }
+/* No picture yet: the box is the "Choose a picture" button (and the drop target), so it looks like one: a dashed edge, a pointer, a hover. */
+.pk-img-stage[data-has="false"] { box-shadow: none; border: 1.5px dashed rgb(var(--ink) / 0.28); }
+.pk-img-stage[data-has="false"][data-enabled="true"] { cursor: pointer; }
+.pk-img-stage[data-has="false"][data-enabled="true"]:hover { background: rgb(var(--ink) / 0.08); border-color: var(--accent); }
+.pk-img-stage[data-has="false"][data-enabled="true"]:hover .pk-img-empty { color: inherit; }
+.pk-img-stage[data-has="false"][data-enabled="true"]:active { background: rgb(var(--ink) / 0.12); }
+.pk-img-stage[data-has="false"].over { border-style: solid; border-color: var(--accent); background: rgb(var(--ink) / 0.1); }
+.pk-img-stage[data-has="false"][data-enabled="false"] { cursor: not-allowed; }
+.pk-img-stage[data-has="false"][data-enabled="false"] .pk-img-empty { opacity: 0.5; }
+.pk-img-stage[tabindex]:focus-visible { outline: 2px solid var(--hi); outline-offset: 2px; }
 
 /* The box hugs the picture exactly, so the frame's percentages are shares of the picture. clip-path keeps the dimming outside the frame to
    the picture (plus room for the handles that stick out past the edge). */

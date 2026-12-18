@@ -528,6 +528,7 @@
         el('div', { class: 'field', id: 'mxApplyField' }, el('div', { class: 'btn-row first' }, refs.applyL)));
       // Music rhythm (music-fx.js) is one more card at the top of this column while it is chosen; the stock cards and Apply give way (music-fx.css)
       if (window.AulaMusicFx && window.AulaMusicFx.attach) window.AulaMusicFx.attach(controlsGroup);
+      if (window.AulaScreenFx && window.AulaScreenFx.attach) window.AulaScreenFx.attach(controlsGroup); // Screen sync (screen-fx.js) is the same kind of card
       // On the F75 Max each column stacks its own cards: the effects with the "Custom GIF" card under them, and the lighting controls with the
       // "Screen cover" card under them (max.css: mx-split-cover, mx-col). Every other keyboard has the two plain columns.
       const lighting = el('div', { id: 'mxLighting' },
@@ -836,8 +837,8 @@
      */
     function makePaint() {
       if (tab === 'perkey' || keysTab()) return (k) => max.keyColors.get(k.led) || null; // painting and key assignment always show the painted colours
-      const music = window.AulaMusicFx && window.AulaMusicFx.paint ? window.AulaMusicFx.paint() : null;
-      if (music) return music; // Music rhythm is running: the picture shows what it sends the keyboard
+      const music = (window.AulaMusicFx && window.AulaMusicFx.paint ? window.AulaMusicFx.paint() : null) || (window.AulaScreenFx && window.AulaScreenFx.paint ? window.AulaScreenFx.paint() : null);
+      if (music) return music; // Music rhythm or Screen sync is running: the picture shows what it sends the keyboard
       const l = max.lighting;
       if (!max.present || l.mode === 0) return null;
       if (l.mode === 1 && !l.colorful) {
@@ -866,7 +867,7 @@
       return Number.isFinite(v) ? Math.min(1, Math.max(1 / n, v / n)) : 1;
     }
 
-    const musicLive = () => !!(window.AulaMusicFx && window.AulaMusicFx.paint && window.AulaMusicFx.paint());
+    const musicLive = () => !!((window.AulaMusicFx && window.AulaMusicFx.paint && window.AulaMusicFx.paint()) || (window.AulaScreenFx && window.AulaScreenFx.paint && window.AulaScreenFx.paint()));
     const NO_KEYS = new Set();
     /** The state the shared picture is drawn from (what app.js previewState() gives for the F75): this keyboard's lighting, as `paint`. */
     function previewState() {
@@ -1255,6 +1256,7 @@
         screenCard = null;
       }
       if (window.AulaMusicFx && window.AulaMusicFx.detach) window.AulaMusicFx.detach(); // its card goes back to the F75 page, not away with this one
+      if (window.AulaScreenFx && window.AulaScreenFx.detach) window.AulaScreenFx.detach(); // and so does the Screen sync card
       root.textContent = '';
       if (refs.settings) refs.settings.remove(); // the keyboard's section of Settings > Keyboard goes with it
       for (const k of Object.keys(refs)) delete refs[k];

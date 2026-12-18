@@ -376,7 +376,7 @@ test('glass.js: every filter ends with the reflection: the bent picture at the r
 });
 
 test('glass.css: nothing paints a fixed white outline on a glass surface any more (the reflection in the filter is the outline)', () => {
-  const css = src('css', 'glass.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = src('css', 'glass.css').replace(/\/\*[\s\S]*?\*\//g, '').replace(/calc\((-?[\d.]+px) \* var\(--ag-rimk, 1\)\)/g, '$1');
   const rules = [...css.matchAll(/([^{}@]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2] }));
   const rim = rules.find((r) => /^html\.glass$/.test(r.sel) && /--ag-rim/.test(r.body));
   assert.ok(rim, '--ag-rim is missing');

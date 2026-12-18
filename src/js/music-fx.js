@@ -527,11 +527,20 @@
     return ok;
   }
 
+  /** Music rhythm and Screen sync (screen-fx.js) both own the keyboard's live mode: whichever starts second ends the first, putting its lighting back. */
+  async function stopScreen() {
+    const o = window.AulaScreenFx;
+    if (!o || typeof o.running !== 'function') return;
+    if ((o.running() || !!(o.state && o.state.starting)) && typeof o.stop === 'function') await o.stop({ restore: true });
+  }
+
   async function start() {
     if (S.running || S.starting) return false;
     const a = A();
     const t = target();
     if (!a || !t.session) return false;
+    await stopScreen();
+    if (S.running || S.starting) return false; // something else started it while Screen sync was being ended
     if (t.kind !== 'f75') return startKeyed(t);
     const s = t.session;
     const block = M.whyNot(s);
@@ -586,10 +595,15 @@
     if (t.kind === 'he') {
       return {
         fps: 30,
-        step: 8, // a frame that changes in small steps writes fewer pages of the table
-        // The HE takes a picture a page at a time and acknowledges every page, so what a picture costs is the number of pages it changes.
-        // Bars of whole rows and a rainbow that stays put change far fewer of them than a glowing top key and a drifting rainbow.
-        look: { solid: true, still: true },
+        // With the keyboard's live command a picture is sent whole, so it is drawn as on the other models: a glowing top key and a
+        // drifting rainbow. Without it the picture goes through the per-key table, where what it costs is the number of pages it
+        // changes: bars of whole rows, a rainbow that stays put and colours in small steps change far fewer of them.
+        get step() {
+          return s.liveStreaming ? 0 : 8;
+        },
+        get look() {
+          return s.liveStreaming ? null : { solid: true, still: true };
+        },
         send: async ({ geo, rgb }) => check(await s.liveFrame(M.ledMap(geo, rgb, S.sendMap))),
       };
     }
@@ -774,7 +788,8 @@
     const s = t.session;
     const busy = S.running || S.starting;
     const custom = !CF.source || CF.source() === 'custom';
-    const show = busy || (S.picked && custom); // while it runs the controls stay, so Stop is always in reach
+    const chosen = CF.picked ? CF.picked() === 'music-rhythm' : S.picked; // another custom effect picked: this card goes
+    const show = busy || (chosen && custom); // while it runs the controls stay, so Stop is always in reach
     ui.panel.hidden = !show;
     if (ui.group) ui.group.classList.toggle('is-music', show && custom); // the stock cards give way (css)
     ui.panel.classList.toggle('is-running', S.running);
@@ -837,6 +852,7 @@
     hook();
     render();
     if (CF.onSource) CF.onSource(render); // Stock / Custom: the card shows with Custom and goes with Stock
+    if (CF.onPick) CF.onPick(render); // another custom effect was picked: this card goes
     window.addEventListener('beforeunload', () => {
       if (S.running) {
         // the window is closing: let go of the sound and the timer. The keyboard goes back to its own effect by itself.
@@ -875,7 +891,7 @@
       const st = t.kind === 'he' && t.session && typeof t.session.liveStats === 'function' ? t.session.liveStats() : null;
       if (!st) return '';
       return [
-        `Music rhythm on the F75 HE (${st.running ? 'running' : 'last run'}): ${st.link || 'link unknown'}, pages written ${st.mode},`,
+        `Music rhythm on the F75 HE (${st.running ? 'running' : 'last run'}): ${st.link || 'link unknown'}, ${st.mode === 'live' ? 'live command 0x32' : `${st.refused ? 'no answer to live command 0x32, ' : ''}pages written ${st.mode}`},`,
         `${st.pictures} pictures, ${st.pagesPerPicture} pages a picture, ${st.msPerPicture} ms a picture on the wire (longest ${st.maxMs} ms), ${st.failed} failed`,
         st.fellBack ? `, went back to one answer per page: ${st.fellBack}` : '',
       ].join(' ').replace(' ,', ',');

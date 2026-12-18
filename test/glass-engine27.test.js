@@ -279,7 +279,7 @@ test('glass-engine27.css: every rule starts with html.glass.ag-ios27, so the ori
 });
 
 test('glass-engine27.css: the darkened edge is painted on the surfaces the graphics card does not draw, the card-drawn ones keep a hairline, light glass gets the highlights', () => {
-  const css = noComments(src('css', 'glass-engine27.css'));
+  const css = noComments(src('css', 'glass-engine27.css')).replace(/calc\((-?[\d.]+px) \* var\(--ag-rimk, 1\)\)/g, '$1');
   const rule = (sel) => {
     const m = css.match(new RegExp(`${sel.replace(/[.[\]"=():,*]/g, '\\$&').replace(/\s+/g, '\\s+')}\\s*\\{([^}]*)\\}`));
     assert.ok(m, `rule ${sel}`);

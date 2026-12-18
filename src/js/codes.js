@@ -134,6 +134,7 @@
     { p: 'he', code: 0x24, name: 'SET_KEYS', dir: 'host', risk: 'write', what: 'Write the per-key colour table.' },
     { p: 'he', code: 0x16, name: 'GET_FNMAP', dir: 'host', risk: 'read', what: 'Read the key table of the layer under Fn.' },
     { p: 'he', code: 0x26, name: 'SET_FNMAP', dir: 'host', risk: 'write', what: 'Write the key table of the layer under Fn.' },
+    { p: 'he', code: 0x32, name: 'LIVE', dir: 'host', risk: 'write', what: 'Music rhythm: one live picture, [key r g b] for every key then AA 55, paged by byte offset. Nothing is stored. Worked out by others from the vendor music service on a sister HFD board (WEIKAV NUT87), not yet seen on a real F75 HE: if the keyboard does not answer it, the app writes the per-key table instead.' },
     // Codes of the same family that the app refuses to build a frame for (he.js: SAFE). The names are the ones the public notes use.
     { p: 'he', code: 0x0f, name: 'FACTORY RESET', dir: 'host', risk: 'never', what: 'Wipes the keyboard\'s settings. The app never sends it.' },
     { p: 'he', code: 0x4f, name: 'FIRMWARE FLASH', dir: 'host', risk: 'never', what: 'Starts a firmware update. A wrong one bricks the board. The app never sends it.' },

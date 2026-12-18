@@ -9,8 +9,10 @@
  *     toast:    (text, kind) => {},            // a picture that cannot be used
  *     onState:  () => {},                      // a picture was chosen or removed (the page redraws its hints and buttons)
  *   });
- *   ed.controls   the buttons and the saturation slider (a column of the Per-key card)
- *   ed.stage      the picture with the frame on it (the wide row under the columns)
+ *   ed.controls   the Fit frame / Remove buttons and the saturation slider (a column of the Per-key card)
+ *   ed.stage      the picture with the frame on it (the wide row under the columns). While there is no picture it is also the way to choose
+ *                 one: press the box ("Choose a picture, or drop one here.") to open the file dialog, or drop a file on it. There is no
+ *                 separate Choose picture button.
  *   ed.hasImage() / ed.colorFor(led) / ed.colors()   what Brush, Paint selected and Fill all keys use
  *   ed.refresh()  call after the layout may have changed (another model)
  *   ed.setEnabled(on)
@@ -88,12 +90,18 @@
       HANDLES.map((d) => h('span', { class: 'pk-img-h', 'data-h': d, 'aria-hidden': 'true' })),
     );
     const box = h('div', { class: 'pk-img-box' }, canvas, frame);
-    const empty = h('p', { class: 'pk-img-empty', text: 'Choose a picture, or drop one here.' });
-    const stage = h('div', { class: 'pk-img-stage', 'data-has': 'false' }, box, empty);
+    // The empty box is the picker: press it (or Enter / Space while it has focus) to choose a picture, or drop one on it.
+    const emptyIcon = svg('svg', { class: 'pk-img-empty-ico', viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+    emptyIcon.append(
+      svg('rect', { x: 3, y: 4.5, width: 18, height: 15, rx: 3 }),
+      svg('circle', { cx: 8.5, cy: 9.5, r: 1.6 }),
+      svg('path', { d: 'M4 17.2l4.6-4.4a1.6 1.6 0 0 1 2.2 0l2.4 2.3 2-1.9a1.6 1.6 0 0 1 2.2 0L21 15.6' }),
+    );
+    const empty = h('div', { class: 'pk-img-empty' }, emptyIcon, h('p', { text: 'Choose a picture, or drop one here.' }));
+    const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,.png,.jpg,.jpeg,.webp,.gif,.bmp,.avif', hidden: true });
+    const stage = h('div', { class: 'pk-img-stage', 'data-has': 'false', 'data-enabled': 'true' }, box, empty, file);
 
     // ---------------------------------------------------------------- the controls
-    const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,.png,.jpg,.jpeg,.webp,.gif,.bmp,.avif', hidden: true });
-    const pick = h('button', { class: 'btn', type: 'button', text: 'Choose picture', onclick: () => file.click() });
     const name = h('p', { class: 'hint pk-img-name', text: 'No picture yet.' });
     const fit = h('button', { class: 'btn ghost', type: 'button', text: 'Fit frame', title: 'Put the frame back on the biggest area of the picture that has the keyboard’s shape', onclick: () => refit(true) });
     const remove = h('button', { class: 'btn ghost', type: 'button', text: 'Remove', title: 'Forget the picture (the keys keep the colours they have now)', onclick: () => clear() });
@@ -103,8 +111,6 @@
     const controls = h(
       'div',
       { class: 'pk-img-ctl' },
-      file,
-      pick,
       name,
       h('div', { class: 'btn-row pk-img-row' }, fit, remove),
       h('div', { class: 'pk-img-sat' }, h('div', { class: 'field-head' }, h('h3', { text: 'Saturation' }), satVal), h('div', { class: 'range-wrap' }, sat)),
@@ -137,9 +143,21 @@
 
     function show() {
       stage.dataset.has = state.has ? 'true' : 'false';
+      stage.dataset.enabled = state.enabled ? 'true' : 'false';
+      // While empty (and usable) the whole box is a button; once a picture is on it the box is the picture and its frame, not a button.
+      const clickable = !state.has && state.enabled;
+      if (clickable) {
+        stage.setAttribute('role', 'button');
+        stage.setAttribute('tabindex', '0');
+        stage.setAttribute('aria-label', 'Choose a picture, or drop one here.');
+      } else {
+        stage.removeAttribute('role');
+        stage.removeAttribute('tabindex');
+        stage.removeAttribute('aria-label');
+      }
       name.textContent = state.has ? state.name : 'No picture yet.';
       fit.disabled = remove.disabled = !state.has || !state.enabled;
-      pick.disabled = sat.disabled = !state.enabled;
+      sat.disabled = !state.enabled;
       sat.style.setProperty('--pf', String(sat.value / 200));
       satVal.textContent = `${sat.value}%`;
       place();
@@ -276,8 +294,17 @@
       show();
       changed();
     });
+    // The file input sits inside the stage, so its own click must not bubble back up here (it would ask for the dialog again).
+    file.addEventListener('click', (e) => e.stopPropagation());
     stage.addEventListener('click', () => {
-      if (!state.has && state.enabled) file.click(); // the empty box is a button too
+      if (!state.has && state.enabled) file.click(); // the empty box is the picker
+    });
+    stage.addEventListener('keydown', (e) => {
+      if (e.target !== stage || state.has || !state.enabled) return; // the frame's own arrow keys are handled on the frame
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        file.click();
+      }
     });
     stage.addEventListener('dragover', (e) => {
       if (!state.enabled) return;

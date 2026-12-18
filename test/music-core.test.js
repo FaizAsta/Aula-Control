@@ -69,6 +69,75 @@ test('a bass note lights the low bands and not the high ones', () => {
   assert.ok(high < 0.1, `high ${high}`);
 });
 
+/** A song-like spectrum: loud bass, falling about 5.5 dB per octave towards the highs, a little life in every region. */
+function songFrame(t, wob, bump) {
+  const f = new Uint8Array(BINS);
+  for (let i = 1; i < BINS; i++) {
+    const hz = (i / BINS) * (RATE / 2);
+    let db = -32 - 5.5 * Math.log2(Math.max(hz, 100) / 100);
+    if (hz < 140 && t % 500 < 110) db += 7; // kick
+    if (bump && Math.abs(Math.log2(hz / bump.hz)) < 0.5) db += bump.db;
+    const region = Math.min(wob.length - 1, Math.floor(Math.log2(Math.max(hz, 40) / 40) * 2.6));
+    f[i] = Math.max(0, Math.min(255, Math.round(((db + wob[region] + 85) / 65) * 255)));
+  }
+  return f;
+}
+const wobble = (seed) => {
+  let s = seed;
+  const r = () => (s = (s * 16807) % 2147483647) / 2147483647 - 0.5;
+  return (w) => w.forEach((_, i) => (w[i] = w[i] * 0.85 + r() * 8));
+};
+
+test('music that falls towards the highs still moves the right side as much as the left (equal effect on every band)', () => {
+  const an = new M.Analyzer({ bins: BINS, sampleRate: RATE });
+  const w = new Float64Array(24);
+  const step = wobble(11);
+  const sums = new Float64Array(M.BANDS);
+  let n = 0;
+  for (let t = 0; t < 20000; t += 20) {
+    step(w);
+    an.process(songFrame(t, w), 20);
+    if (t >= 6000) {
+      for (let b = 0; b < M.BANDS; b++) sums[b] += an.levels[b];
+      n++;
+    }
+  }
+  const mean = (lo, hi) => Array.from(sums.slice(lo, hi)).reduce((a, b) => a + b, 0) / ((hi - lo) * n);
+  const left = mean(0, 4);
+  const right = mean(12, 16);
+  assert.ok(left > 0.4 && right > 0.4, `left ${left} right ${right}`);
+  assert.ok(Math.abs(left - right) < 0.12, `left ${left} against right ${right}: one side is overloaded`);
+});
+
+test('a bump in the highs lifts its bar as clearly as a bump in the lows', () => {
+  const rise = (hz) => {
+    const an = new M.Analyzer({ bins: BINS, sampleRate: RATE });
+    const w = new Float64Array(24);
+    const step = wobble(5);
+    const band = an.edges.findIndex((e, i) => i < M.BANDS && (e / BINS) * (RATE / 2) <= hz && (an.edges[i + 1] / BINS) * (RATE / 2) > hz);
+    let before = 0;
+    let peak = 0;
+    for (let t = 0; t < 22000; t += 20) {
+      step(w);
+      const on = t >= 18000 && t < 19500;
+      an.process(songFrame(t, w, on ? { hz, db: 12 } : null), 20);
+      if (t >= 16000 && t < 18000) before += an.levels[band] / 100;
+      if (on) peak = Math.max(peak, an.levels[band]);
+    }
+    return peak - before;
+  };
+  const low = rise(150);
+  const high = rise(4000);
+  assert.ok(low > 0.12 && high > 0.12, `low ${low} high ${high}`);
+});
+
+test('empty bands stay dark while the music plays (the tilt does not lift hiss into bars)', () => {
+  const an = new M.Analyzer({ bins: BINS, sampleRate: RATE });
+  run(an, 3000, () => spectrum({ lo: 45, hi: 600, amp: 200, floor: 3 }));
+  const high = an.levels[12] + an.levels[13] + an.levels[14] + an.levels[15];
+  assert.ok(high < 0.05, `high ${high}`);
+});
+
 test('a steady kick drum is one beat per kick, never two inside 190 ms', () => {
   const an = new M.Analyzer({ bins: BINS, sampleRate: RATE });
   // a 120 bpm kick: a 100 ms thump every 500 ms over a quiet bed

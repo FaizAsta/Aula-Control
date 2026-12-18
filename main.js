@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, Tray, Menu, nativeImage, nativeTheme, ipcMain, session, Notification, dialog, powerMonitor, net, shell, desktopCapturer } = require('electron');
+const { app, BrowserWindow, Tray, Menu, nativeImage, nativeTheme, ipcMain, session, Notification, dialog, powerMonitor, net, shell, desktopCapturer, screen: displays } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -506,15 +506,31 @@ const isOwnPage = (wc) => !!win && !win.isDestroyed() && !!wc && wc === win.webC
 const soundOnlyCheck = (details) => !!details && details.mediaType === 'audio';
 const soundOnlyRequest = (details) => !!details && Array.isArray(details.mediaTypes) && details.mediaTypes.length > 0 && details.mediaTypes.every((t) => t === 'audio');
 
-// Electron 45 asks for screen capture (how "System sound" is read) as its own permission, `display-capture`. Windows only.
-const loopbackOk = (wc, permission) => permission === 'display-capture' && process.platform === 'win32' && isOwnPage(wc);
+// Electron 45 asks for screen capture as its own permission, `display-capture`: how "System sound" is read (Windows only) and how Screen
+// sync (src/js/screen-fx.js) sees the screen. Only this app's own window gets it; the handler below decides what is handed out.
+const loopbackOk = (wc, permission) => permission === 'display-capture' && isOwnPage(wc);
+
+/** The screen Screen sync follows: the main one (the one with the taskbar on Windows), else the first the system lists. */
+function mainScreenSource(sources) {
+  try {
+    const id = String(displays.getPrimaryDisplay().id);
+    const hit = sources.find((s) => String(s.display_id) === id);
+    if (hit) return hit;
+  } catch (_) {
+    /* the display list is not available: the first screen it is */
+  }
+  return sources[0];
+}
 
 function setupHidPermissions() {
   const ses = session.defaultSession;
   ses.setPermissionCheckHandler((wc, permission, _origin, details) => permission === 'hid' || loopbackOk(wc, permission) || (permission === 'media' && isOwnPage(wc) && soundOnlyCheck(details)));
   ses.setPermissionRequestHandler((wc, permission, cb, details) => cb(permission === 'hid' || loopbackOk(wc, permission) || (permission === 'media' && isOwnPage(wc) && soundOnlyRequest(details))));
-  // "System sound" for Music rhythm: the page asks for screen sharing with sound; it gets the loopback of what the computer plays
-  // (Windows only) and throws the picture track away at once. Any other window, or any other system, is refused.
+  // Two things use screen sharing, both from this app's own window only:
+  //   "System sound" for Music rhythm asks for sound too and gets the loopback of what the computer plays (Windows only) while the page
+  //   throws the picture track away at once.
+  //   Screen sync asks for the picture only and gets the main screen, with no sound.
+  // Any other window is refused, and so is a request for sound anywhere but Windows.
   if (typeof ses.setDisplayMediaRequestHandler === 'function') {
     ses.setDisplayMediaRequestHandler(
       (request, callback) => {
@@ -526,11 +542,17 @@ function setupHidPermissions() {
           }
         };
         const frame = request && request.frame;
-        if (process.platform !== 'win32' || !frame || !win || win.isDestroyed() || frame !== win.webContents.mainFrame) return refuse();
+        if (!frame || !win || win.isDestroyed() || frame !== win.webContents.mainFrame) return refuse();
+        const wantsSound = !request || request.audioRequested !== false; // an Electron that does not say: it is Music rhythm asking
+        if (wantsSound && process.platform !== 'win32') return refuse();
         if (!desktopCapturer || typeof desktopCapturer.getSources !== 'function') return refuse();
         desktopCapturer
           .getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } })
-          .then((sources) => (sources && sources.length ? callback({ video: sources[0], audio: 'loopback' }) : refuse()))
+          .then((sources) => {
+            if (!sources || !sources.length) return refuse();
+            const video = mainScreenSource(sources);
+            return callback(wantsSound ? { video, audio: 'loopback' } : { video });
+          })
           .catch(refuse);
       },
       { useSystemPicker: false }

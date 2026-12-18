@@ -1,0 +1,29 @@
+/* Screen sync (js/screen-fx.js): its controls are one card in the right-hand column of the Lighting tab, built like the Music rhythm card
+   (css/music-fx.css gives the rows, sliders, button and note their look). This file only adds what is different. */
+
+.screen-panel[hidden] { display: none; }
+
+/* While Screen sync is the chosen custom effect the keys follow the screen, so the stock cards do not apply and give way. */
+.group.is-screenfx > :is(#cardBright, #cardSpeed, #cardColor) { display: none; }
+/* the same on the F75 Max / F75 HE Lighting page (max-ui.js): its cards and its Apply button, which would put a stock effect on the keyboard */
+.group.is-screenfx > :is(#mxBrightField, #mxSpeedField, #mxDirField, #mxColourField, #mxApplyField) { display: none; }
+
+/* the picture of the keys in the card keeps the keyboard's shape instead of the meter's low strip */
+.screen-preview {
+  height: auto;
+  aspect-ratio: 8 / 3;
+  max-height: 96px;
+  border-radius: 8px;
+}
+.screen-panel.is-running .screen-preview { opacity: 1; }
+
+/* the hidden <video> that holds the screen capture: tiny and see-through, but in the page so the browser keeps decoding it */
+.screen-capture {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  width: 2px;
+  height: 2px;
+  opacity: 0.01;
+  pointer-events: none;
+}

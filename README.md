@@ -43,6 +43,13 @@
   Do not add long descriptions or paragraphs.
 -->
 
+<!--
+  DO NOT ADD ANYTHING NEW TO THIS README (note for anyone who edits this project, people and AI assistants alike).
+
+  Do not add, remove or reword anything in the README, and do not add sections, bullets, table rows, screenshots or credits to it, until the developer tells you to.
+  A new feature or a changed screen is not a reason to touch it. Leave the README as it is, say in your answer what could be added, and wait to be told.
+-->
+
 <div align="center">
 
 <a href="https://faizasta.github.io/Aula-Control/"><img src="docs/banner.png" width="800" alt="Aula Control"></a>
@@ -65,7 +72,7 @@ Battery, lighting effects, per-key RGB and a live preview.
 ## New: Liquid glass UI
 
 - Panels and buttons become glass that blurs the picture behind them. **Classic** is still the default.
-- Sliders and switches are liquid glass in both styles: a white thumb that turns into a clear lens while you hold it (ported from [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass), Apache 2.0, see `src/js/lg-switch-LICENSE.txt`). They need WebGL; without it you get the plain slider.
+- Sliders and switches are liquid glass in both styles: a white thumb that turns into a clear lens while you hold it. They need WebGL; without it you get the plain slider.
 - Looks best with a background picture (Settings > Theme).
 - On an older computer, set **Refraction** to 0 under **Customise** for much lighter glass. Switch back to **Classic** there any time.
 - **Edge shape** under **Customise**: **Circle** (soft, round bend, the default) or **Squircle** (flat middle, bend packed against the edge).
@@ -75,35 +82,13 @@ Battery, lighting effects, per-key RGB and a live preview.
 
 **Settings > Theme > Background** puts your own picture or looping video (live wallpaper) behind the app.
 
-- **Choose picture or video:** PNG, JPEG, WebP, MP4, WebM or GIF. The app works out which it is. Videos in H.264, VP8, VP9 or AV1 normally play (some `.mov` files do not).
-- **Pictures (up to 100 MB):** a shrunk copy is kept, so moving or deleting the original is fine.
-- **Videos and GIFs (up to 500 MB):** copied into the app's data folder and played muted in a loop. Paused when the window is hidden, minimized or not in focus (a GIF can't pause, so it is hidden instead).
-- Pick **None** to remove your background and delete the copy.
-- **Opacity** works for both.
-- **Warning:** video uses the GPU. 1080p is plenty, 4K uses the most, and Liquid glass is the heaviest with video. If it stutters, try a lower resolution, a shorter file, or Classic.
-- Video files placed in `src/img/backgrounds` are not presets. Use **Choose picture or video** instead.
-
 ## Music rhythm
 
 - **Lighting > Custom > Music rhythm** makes the keys follow the sound the computer is playing.
-- **Every model** on the USB-C cable; the F75, F75 Pro, F87 and F75 HE also on the 2.4G dongle. The F75, F75 Pro and F87 use the keyboard's live mode. The F75 Max has its own live-frame command, which the app uses. The F75 HE has no live mode, so the app draws it for it (see below).
-- **Windows:** system sound only, never the microphone. On Linux pick the input that starts with "Monitor of".
-- **Effect:** Audio dance - soft. Pick its picture on the left; Brightness, Gain factor, Smoothness, the colour picker (seven editable swatches, and the rainbow is ColorFull) and Start / Stop are in the right-hand column, where Brightness, Speed and Colour are for the other effects.
-- **F75, F75 Pro, F87:** uses the keyboard's live mode, so nothing is saved on it. The dongle runs at about 14 frames a second and uses more battery.
-- **F75 HE:** the app writes the per-key table, only the pages that changed, on the cable or the dongle. It reads the keyboard's lighting and key colours first and writes them back when you press Stop. The keyboard acknowledges every page, so what limits the speed is how many pages a picture changes. The HE therefore draws bars of whole rows and a rainbow that stays put, which writes about 45% fewer pages on the cable (65% on the dongle) than the glowing, drifting picture the other models get. While it runs the keyboard is set to its top brightness so the card's own **Brightness** slider sets the strength (the Lighting page's level is hidden while the card shows); your own level is written back on Stop.
-- **F75 Max, USB-C cable:** every key follows the sound, at about 15 to 20 frames a second. The app sends the keyboard's own live frame (one colour for each light, 512 bytes, then apply), the same command the VitalyArt F75 Max driver uses for its music lighting. Nothing is saved and the per-key table is not written, so the keyboard no longer goes dark between pictures (the earlier version rewrote the whole table for every picture, which blinked). When you press Stop the keyboard shows what the app last put on it: its per-key colours if you applied those, otherwise the Lighting page's effect (the Max cannot be read).
-- **F75 Max, 2.4G dongle:** not streamed. The dongle carries no key picture, only a lighting colour the keyboard may keep in its memory, so a stream through it could wear it. The card says to plug in the USB-C cable.
-- **Light on the computer:** the keyboard picture and the small meter in the app are only redrawn while the window is on screen. Minimised or in the tray, the app still sends every frame to the keyboard but draws nothing, so the effect can run in the background without loading the PC.
-- **F75 HE and F75 Max** are drawn by this app, not by the keyboard: it stops when you press Stop, the keyboard is unplugged, or you apply another effect. If the app is closed while it runs, the keyboard keeps its last picture until you apply a lighting from the app. The first time on a real keyboard the app asks you to say go on. On the F75 HE it is not known whether the keyboard keeps every update in its permanent memory.
-- The F75 Max's live frame follows the VitalyArt driver byte for byte and is tested against a simulated keyboard; the F75 HE path is tested only against a simulated keyboard, and its speed gain is measured as pages written per picture, not on a real keyboard (a recording of a real HE showed about 5 pictures a second before the change). If either does not behave on your keyboard, tell me what you saw. On the F75 Max the USB-C speed is the part to watch: the pauses between writes start at the vendor driver's and lengthen (up to four times) if a picture fails.
 
 ## Per-key: paint from a picture
 
-- **Per-key > Colour > Image** colours the keys from a picture (PNG, JPEG, WebP, GIF or BMP). Choose one or drop it on the box.
-- A frame in the keyboard's shape sits on the picture. Drag it to move, drag a handle to resize, **Fit frame** puts it back. Each key takes the average colour under it, and the keyboard picture follows live.
-- **Saturation** brightens dull photos. **Remove** forgets the picture.
-- All models, F75 Max and F75 HE included. Press **Apply to keyboard** to write it, like any other paint.
-- Still pictures only: an animated GIF uses its first picture. The picture is not saved, only the colours you apply.
+- **Per-key > Colour > Image** colours the keys from a picture (PNG, JPEG, WebP, GIF or BMP). Press the box ("Choose a picture, or drop one here.") to choose one, or drop it on the box. **Remove** brings the empty box back, and dropping another picture on the box replaces the current one.
 
 ## Read this first
 
@@ -171,7 +156,7 @@ No keyboard? Try the demo: click the Aula logo, choose **Demo keyboards**, then 
 Both have it on their **Keyboard** tab: click a key on the picture, choose what it does, press Apply. The Fn key is never changed. The keyboard's own settings (the F75 Max's key response, sleep and key locks, the F75 HE's info) are in **Settings > Keyboard**.
 
 - **F75 HE**: the app reads the keyboard's key table, changes only the keys you picked, writes the table back and reads it again to check. Reading was checked against a real F75 HE (its factory keys decode correctly in the tests); *writing* a key table has not been seen working on a real one, nor has the Fn layer. Keys the app does not know (the keyboard's own function keys, dynamic keystrokes, SOCD, mouse buttons) are shown and never overwritten. Keys that read as "Factory default" (the F-row, on the keyboard that was checked) can be given a key and put back with Restore. There is no "disable key": its bytes are not known.
-- **F75 Max**: the keyboard cannot be read, so the app keeps its own record of the keys you changed and writes a whole layer from it (a zero record means "keep the factory key", so only your changes are written). It cannot check the result, and a layer it writes replaces key changes made in other programs on that layer. It needs the USB-C cable (the 2.4G dongle carries 32 bytes at a time; a layer is 576). The byte layout comes from the public notes of the vendor driver (rexdotsh/aula-f75-max-screen, VitalyArt/Aula-F75-Max-Driver) and has not been tried on a real F75 Max by the author.
+- **F75 Max**: the keyboard cannot be read, so the app keeps its own record of the keys you changed and writes a whole layer from it (a zero record means "keep the factory key", so only your changes are written). It cannot check the result, and a layer it writes replaces key changes made in other programs on that layer. It needs the USB-C cable (the 2.4G dongle carries 32 bytes at a time; a layer is 576). The byte layout comes from the public notes of the vendor driver and has not been tried on a real F75 Max by the author.
 
 **By connection**
 

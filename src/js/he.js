@@ -69,7 +69,7 @@
   const MAGIC = 0xaa;
   const REPLY = 0x55;
   const HEAD = 8; // the payload starts at byte 8 of a frame
-  const CMD = { INFO: 0x10, GET_LIGHT: 0x13, GET_KEYS: 0x14, SET_LIGHT: 0x23, SET_KEYS: 0x24, GET_KEYMAP: 0x12, GET_FNMAP: 0x16, SET_KEYMAP: 0x22, SET_FNMAP: 0x26 };
+  const CMD = { INFO: 0x10, GET_LIGHT: 0x13, GET_KEYS: 0x14, SET_LIGHT: 0x23, SET_KEYS: 0x24, GET_KEYMAP: 0x12, GET_FNMAP: 0x16, SET_KEYMAP: 0x22, SET_FNMAP: 0x26, LIVE: 0x32 };
   /** The only commands this module will ever build a frame for. */
   const SAFE = new Set(Object.values(CMD));
   const INFO_SIZE = 0x38;
@@ -94,7 +94,12 @@
   // a second at best), which is why a picture sends only the pages that changed, see patchFrames.
   const SOFT_MIN_MS = { cable: 16, dongle: 16 };
   const SOFT_FAILS = 3;
-  const newLiveStats = () => ({ link: null, pictures: 0, failed: 0, pages: 0, ms: 0, maxMs: 0, fellBack: null });
+  // The live picture (command 0x32): how long the first one may wait for an answer before the keyboard counts as not having the
+  // command, how long a later one waits (a lost answer must not stall the stream), and after how many silent pictures in a row it stops.
+  const STREAM_PROBE_MS = 250;
+  const STREAM_WAIT_MS = 60;
+  const STREAM_SILENT = 8;
+  const newLiveStats = () => ({ refused: false,  link: null, pictures: 0, failed: 0, pages: 0, ms: 0, maxMs: 0, fellBack: null });
   const sameBytes = (a, b) => !!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]);
   // A keyboard that is unplugged can leave an open, a send or a close waiting for ever. One call stuck like that would hold the
   // whole session (its queue and its search for the keyboard) until the app is restarted, so every call to the device has a limit.
@@ -391,6 +396,22 @@
     return out;
   }
 
+  /**
+   * The frames of one live picture: [key r g b] for every key in `colors`, then aa 55, in pages at their byte offset. This is the
+   * command AULA's music service uses on the HFD family (worked out by others on a sister board, see docs/PROTOCOL.md). It goes to
+   * the keyboard's memory only: nothing is stored, and no page is marked "last".
+   */
+  function liveFrames(colors, size) {
+    const list = [...colors].filter(([i]) => Number.isInteger(i) && i >= 0 && i < LED_COUNT).sort((a, b) => a[0] - b[0]);
+    const data = new Uint8Array(list.length * 4 + 2);
+    list.forEach(([i, c], n) => data.set([i, clamp(c[0], 0, 255), clamp(c[1], 0, 255), clamp(c[2], 0, 255)], n * 4));
+    data.set([0xaa, 0x55], list.length * 4);
+    const page = size - HEAD;
+    const out = [];
+    for (let off = 0; off < data.length; off += page) out.push(frame(CMD.LIVE, { payload: data.subarray(off, off + page), offset: off, size }));
+    return out;
+  }
+
   /** True when `back` (a table read from the keyboard) holds, in every page that the frames `sent` wrote, what `data` says. */
   function pagesHeld(back, data, sent, size) {
     if (!back) return false;
@@ -511,7 +532,7 @@
    * it is recorded in `unsafe`.
    */
   class SimKeyboard {
-    constructor({ frame: size = 64, percent = 78, charging = false, identity = IDENTITY, name = 'AULA F75 HE', answers = true, latencyMs = 0, lighting = DEFAULT_LIGHTING, dropFirst = 0, lightBlock = null, infoBlock = null, keyBlock = null, keymapBlock = null, fnmapBlock = null } = {}) {
+    constructor({ frame: size = 64, percent = 78, charging = false, identity = IDENTITY, name = 'AULA F75 HE', answers = true, latencyMs = 0, stream = false, lighting = DEFAULT_LIGHTING, dropFirst = 0, lightBlock = null, infoBlock = null, keyBlock = null, keymapBlock = null, fnmapBlock = null } = {}) {
       this.vendorId = size === 64 ? IDS.cable.vid : IDS.dongle.vid;
       this.productId = size === 64 ? IDS.cable.pid : IDS.dongle.pid;
       this.productName = name;
@@ -520,6 +541,8 @@
       this.opened = false;
       this.answers = answers;
       this.latencyMs = latencyMs;
+      this.stream = stream; // true: it has the live command (0x32) and answers it; false: it says nothing to it
+      this.liveData = new Uint8Array(512); // the last live picture it was sent
       this.dropNext = dropFirst; // the first frames to leave unanswered, like a keyboard that is still busy
       this.log = []; // [cmd, offset] of every request
       this.unsafe = [];
@@ -570,6 +593,14 @@
       const off = b[3] | (b[4] << 8);
       this.log.push([cmd, off]);
       const table = { [CMD.INFO]: this.info, [CMD.GET_LIGHT]: this.light, [CMD.SET_LIGHT]: this.light, [CMD.GET_KEYS]: this.keys, [CMD.SET_KEYS]: this.keys, [CMD.GET_KEYMAP]: this.keymap, [CMD.SET_KEYMAP]: this.keymap, [CMD.GET_FNMAP]: this.fnmap, [CMD.SET_FNMAP]: this.fnmap }[cmd];
+      if (cmd === CMD.LIVE) {
+        if (!this.stream || !this.answers) return;
+        this.liveData.set(b.subarray(HEAD, HEAD + len), off);
+        const echo = b.slice();
+        echo[0] = REPLY;
+        setTimeout(() => this._l.forEach((fn) => fn({ reportId: 0, data: new DataView(echo.buffer) })), this.latencyMs);
+        return;
+      }
       if (!table) {
         this.unsafe.push(cmd);
         return;
@@ -726,7 +757,7 @@
      * was not answered, because a keyboard that dropped one may have dropped the page, and the caller decides what to do (the
      * live stream goes back to acknowledging every page and writes the whole table again).
      */
-    async burst(reqs) {
+    async burst(reqs, waitMs = this.waitMs) {
       if (!reqs.length) return;
       await this.open();
       this._inbox.length = 0; // whatever is waiting now is stale
@@ -753,7 +784,7 @@
           this._inbox.length = 0;
           if (!want.size) finish();
         };
-        const timer = setTimeout(finish, this.waitMs);
+        const timer = setTimeout(finish, waitMs);
         this._waiters.add(check);
         check();
       });
@@ -1395,7 +1426,7 @@
     liveStart() {
       this._stopSoft();
       this._stopLive();
-      const live = { ready: false, prev: null, snapshot: null, frames: 0, fails: 0, partial: this.softPartial, checked: false, burst: false, stats: newLiveStats() };
+      const live = { ready: false, stream: null, silent: 0, prev: null, snapshot: null, frames: 0, fails: 0, partial: this.softPartial, checked: false, burst: false, stats: newLiveStats() };
       this._live = live;
       this._emit('animation');
       const first = this._run('music', async () => {
@@ -1435,6 +1466,61 @@
     liveFrame(colors) {
       const live = this._live;
       if (!live || !live.ready) return Promise.resolve({ ok: false, skipped: true, error: 'Music rhythm is not running.' });
+      // The live command first: whole pictures, nothing stored. Every picture goes, changed or not, as the other models do.
+      if (live.stream !== false) return this._streamPicture(live, colors);
+      return this._writePicture(live, colors);
+    }
+
+    /** True while the running stream uses the live command, so a picture costs the same whatever changed in it. */
+    get liveStreaming() {
+      return !!(this._live && this._live.stream === true);
+    }
+
+    /** One picture through the live command. A keyboard that does not answer the first one gets the per-key table instead. */
+    _streamPicture(live, colors) {
+      return this._run('music', async () => {
+        if (this._live !== live) return { skipped: true };
+        const link = await this._writer();
+        const reqs = liveFrames(colors, link.size);
+        const t0 = Date.now();
+        let missing = 0;
+        try {
+          await link.burst(reqs, live.stream ? STREAM_WAIT_MS : Math.min(STREAM_PROBE_MS, this.waitMs));
+        } catch (err) {
+          if (!(err && err.detail && err.detail.unanswered)) throw err; // the link failed
+          missing = err.detail.unanswered;
+        }
+        if (missing === reqs.length) {
+          if (live.stream === null) {
+            live.stream = false;
+            live.stats.refused = true;
+            return { fallback: true };
+          }
+          if (++live.silent >= STREAM_SILENT) throw new HeError('The keyboard stopped answering the live pictures.');
+        } else {
+          live.stream = true;
+          live.silent = 0;
+        }
+        const ms = Date.now() - t0;
+        const st = live.stats;
+        st.pictures++;
+        st.pages += reqs.length;
+        st.ms += ms;
+        if (ms > st.maxMs) st.maxMs = ms;
+        return { via: link.kind, confirmed: true };
+      }, true, true).then((res) => {
+        if (res.ok && res.fallback) return this._live === live ? this._writePicture(live, colors) : { ok: true, skipped: true };
+        if (this._live === live) {
+          if (res.ok) {
+            if (!res.skipped) live.frames++;
+          } else live.stats.failed++;
+        }
+        return res;
+      });
+    }
+
+    /** One picture through the per-key table, only the pages that changed (the way for a keyboard without the live command). */
+    _writePicture(live, colors) {
       const table = keyTable(colors);
       if (live.prev && sameBytes(table, live.prev)) return Promise.resolve({ ok: true, skipped: true });
       const prev = live.prev;
@@ -1509,7 +1595,8 @@
       return {
         running,
         link: st.link || null,
-        mode: !live.partial ? 'whole tables' : live.burst ? 'burst' : 'acked',
+        mode: live.stream ? 'live' : !live.partial ? 'whole tables' : live.burst ? 'burst' : 'acked',
+        refused: !!st.refused,
         pictures: st.pictures,
         failed: st.failed,
         pagesPerPicture: st.pictures ? +(st.pages / st.pictures).toFixed(2) : 0,

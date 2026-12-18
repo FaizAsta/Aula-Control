@@ -118,6 +118,7 @@ uniform float uCa;       // the colour fringe, as a share of the pull
 uniform float uBent;     // 1 when the surface bends the picture, 0 when it is only frosted
 uniform float uPull;     // a surface too small to bend fetches its reflection from this far in
 uniform float uRimW;
+uniform float uRimK;     // Rim thickness as a share of the usual one (0: no white rim)
 uniform float uRimGain;
 uniform float uRimLift;
 uniform float uRimFloor;
@@ -257,7 +258,7 @@ vec3 shade(vec2 p, float depth, vec2 n) {
   float dl = dot(n, uLight);
   float lit = pow(max(dl, 0.0), 1.3);
   float back = 0.7 * pow(max(-dl, 0.0), 1.3);
-  float mask = fade * min(1.0, uRimFloor + lit + back);
+  float mask = step(0.001, uRimK) * fade * min(1.0, uRimFloor + lit + back);
   if (mask > 0.0) {
     vec3 src = uBent > 0.5 ? o : backdrop(p - n * uPull);
     vec3 rc = clamp(mix(vec3(dot(src, LUM)), src, uRimSat) * uRimGain + uRimLift, 0.0, 1.0); // a filter step ends at 0..1, so the reflection tops out at white before it is blended in
@@ -269,8 +270,8 @@ vec3 shade(vec2 p, float depth, vec2 n) {
     o *= 1.0 + uBevel * (slope / (1.0 + slope)) * dl * (1.0 - t);
   }
   // the glint: a thin bright thread on the very edge, strongest where the edge faces the light, with a fainter one on the far side
-  float sp = 1.0 - smoothstep(0.0, SPEC_W, dpt);
-  float glint = uSpec * sp * min(1.0, 0.25 + lit + 0.8 * back);
+  float sp = 1.0 - smoothstep(0.0, SPEC_W * max(uRimK, 0.001), dpt);
+  float glint = step(0.001, uRimK) * uSpec * sp * min(1.0, 0.25 + lit + 0.8 * back);
   o = mix(o, mix(vec3(1.0), clamp(o * 1.8, 0.0, 1.0), 0.4), glint);
   return o;
 }
@@ -314,7 +315,7 @@ void main() {
   float wsum = 0.0;
   // Deeper in than the bend and the reflection reach (plus the spread of the smoothing) nothing bends and nothing reflects: the glass is
   // just the blurred picture there, which is most of every big surface. One lookup, no rim maths.
-  float reach = max(uBent > 0.5 ? uBezel : 0.0, max(uRimW + 0.5, SPEC_W)) + 2.5 * uSoft + 0.5;
+  float reach = max(uBent > 0.5 ? uBezel : 0.0, max(uRimW + 0.5, SPEC_W) * max(uRimK, 1.0)) + 2.5 * uSoft + 0.5;
   gCubic = depth > reach ? 0.0 : uCubic;
   if (depth > reach) {
     o = backdrop(vPos);
@@ -981,6 +982,7 @@ void main() {
         gl.uniform1f(U('uBent'), d.amount > 0 ? 1 : 0);
         gl.uniform1f(U('uPull'), d.pull);
         gl.uniform1f(U('uRimW'), Math.max(0.5, d.rimW));
+        gl.uniform1f(U('uRimK'), d.rimK === undefined ? 1 : d.rimK);
         gl.uniform1f(U('uRimGain'), d.rimGain);
         gl.uniform1f(U('uRimLift'), d.rimLift);
         gl.uniform1f(U('uRimFloor'), d.rimFloor);

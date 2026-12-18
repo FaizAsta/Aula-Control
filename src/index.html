@@ -34,6 +34,7 @@
   <link rel="stylesheet" href="css/switch.css">
   <link rel="stylesheet" href="css/custom-fx.css">
   <link rel="stylesheet" href="css/music-fx.css">
+  <link rel="stylesheet" href="css/screen-fx.css">
   <link rel="stylesheet" href="css/glide.css">
   <link rel="stylesheet" href="css/i18n.css">
   <link rel="icon" href="../assets/icon.png">
@@ -236,7 +237,7 @@
                 <button class="btn ghost pk-swap" id="pkSwap" type="button" title="Swap the start and end colours"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4"/></svg>Swap</button>
               </div>
               <div class="swatches small" id="pkSwatches" aria-label="Quick colours"></div>
-              <!-- Image: Choose picture, Fit frame, Remove and Saturation (image-paint-ui.js fills it; shown only while Image is the paint). -->
+              <!-- Image: Fit frame, Remove and Saturation (image-paint-ui.js fills it; shown only while Image is the paint). The picture itself is chosen on the empty box in the third column. -->
               <div class="pk-img-slot" id="pkImgCtl"></div>
             </div>
 
@@ -618,6 +619,16 @@
                     </div>
                   </div>
                 </div>
+                <!-- Not one of the four numbers either: saved on its own (prefs.glassRim). 100 is the rim the glass always had. -->
+                <div class="srow">
+                  <div class="srow-text"><b>Rim thickness</b><p class="hint">How thick the white rim around the glass is. 0% hides it, 100% is the usual look.</p></div>
+                  <div class="srow-ctl">
+                    <div class="bg-opacity">
+                      <input class="range" id="gRim" data-glass-rim type="range" min="0" max="300" step="10" value="100" aria-label="Rim thickness">
+                      <output id="gRimVal" for="gRim"></output>
+                    </div>
+                  </div>
+                </div>
                 <div class="srow">
                   <div class="srow-text"><b>Refraction</b><p class="hint">How strongly the rim bends the picture.</p></div>
                   <div class="srow-ctl">
@@ -975,6 +986,8 @@
 <script src="js/capture-ui.js"></script>
 <script src="js/music-core.js"></script>
 <script src="js/music-fx.js"></script>
+<script src="js/screen-core.js"></script>
+<script src="js/screen-fx.js"></script>
 <script src="js/i18n-ui.js"></script>
 <script src="js/devpic.js"></script>
 <script src="js/glide.js"></script>

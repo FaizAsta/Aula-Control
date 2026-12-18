@@ -87,6 +87,7 @@ AULA built its keyboards on four different chips, so the app speaks four protoco
 | `0x24` | SET_KEYS | app | write | Write the per-key colour table. |
 | `0x16` | GET_FNMAP | app | read | Read the key table of the layer under Fn. |
 | `0x26` | SET_FNMAP | app | write | Write the key table of the layer under Fn. |
+| `0x32` | LIVE | app | write | Music rhythm: one live picture, [key r g b] for every key then AA 55, paged by byte offset. Nothing is stored. Worked out by others from the vendor music service on a sister HFD board (WEIKAV NUT87), not yet seen on a real F75 HE: if the keyboard does not answer it, the app writes the per-key table instead. |
 | `0x0f` | FACTORY RESET | app | never | Wipes the keyboard's settings. The app never sends it. |
 | `0x4f` | FIRMWARE FLASH | app | never | Starts a firmware update. A wrong one bricks the board. The app never sends it. |
 | `0x64` | CALIBRATION | app | never | Hall-sensor calibration. The app never sends it. |

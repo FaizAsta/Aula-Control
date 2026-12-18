@@ -770,6 +770,8 @@
   "No readings on this day. The app records the battery only while it is running.": "لا توجد قراءات في هذا اليوم. يسجل التطبيق البطارية فقط أثناء تشغيله.",
   "This charge": "هذا الشحن",
   "Set the blur, transparency, edge width, refraction and colour fringe yourself. With Refraction at 0 nothing bends, and the glass is lighter on the computer.": "اضبط بنفسك التضبيب والشفافية وعرض الحافة والانكسار والإطار اللوني. عند صفر انكسار لا ينحني شيء ويصبح الزجاج أخف على الحاسوب.",
+  "Rim thickness": "سماكة الإطار الأبيض",
+  "How thick the white rim around the glass is. 0% hides it, 100% is the usual look.": "سماكة الإطار الأبيض حول الزجاج. 0% يخفيه، و100% هو المظهر المعتاد.",
   "Liquid glass blurs the picture behind the controls. Looks best with a background picture.": "يُضبّب «الزجاج السائل» الصورة خلف عناصر التحكم. يبدو أجمل مع صورة خلفية.",
   "Following your system, which is {a} right now.": "يتبع النظام، وهو حاليًا على المظهر {a}.",
   "dark": "الداكن",
@@ -1044,7 +1046,6 @@
   "Paused while the official AULA driver is open": "متوقف مؤقتًا أثناء فتح برنامج AULA الرسمي",
   // Per-key > Colour > Image (image-paint-ui.js)
   "Image": "صورة",
-  "Choose picture": "اختيار صورة",
   "No picture yet.": "لا توجد صورة بعد.",
   "Fit frame": "ملاءمة الإطار",
   "Remove": "إزالة",

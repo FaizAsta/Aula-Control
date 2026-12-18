@@ -65,7 +65,7 @@ html.glass {
   --ag-surface-2: color-mix(in srgb, var(--surface-hi-solid) calc(var(--ag-solid) * 100%), var(--surface-2));
 }
 html.glass {
-  --ag-rim: inset 0 0 0 1px rgb(255 255 255 / 0.07); /* only a hairline: the bright, angled outline is the reflection in the filter */
+  --ag-rim: inset 0 0 0 calc(1px * var(--ag-rimk, 1)) rgb(255 255 255 / 0.07); /* only a hairline: the bright, angled outline is the reflection in the filter */
 }
 html.glass[data-theme="light"] {
   --ag-rim: inset 0 0 0 1px rgb(20 28 50 / 0.06);

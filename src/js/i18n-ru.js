@@ -770,6 +770,8 @@
   "No readings on this day. The app records the battery only while it is running.": "В этот день нет данных. Приложение записывает заряд только пока работает.",
   "This charge": "Эта зарядка",
   "Set the blur, transparency, edge width, refraction and colour fringe yourself. With Refraction at 0 nothing bends, and the glass is lighter on the computer.": "Сами задайте размытие, прозрачность, ширину кромки, преломление и цветную кайму. При преломлении 0 ничто не искривляется, и стекло меньше нагружает компьютер.",
+  "Rim thickness": "Толщина ободка",
+  "How thick the white rim around the glass is. 0% hides it, 100% is the usual look.": "Толщина белого ободка вокруг стекла. 0% убирает его, 100% — привычный вид.",
   "Liquid glass blurs the picture behind the controls. Looks best with a background picture.": "«Жидкое стекло» размывает изображение за элементами управления. Лучше всего выглядит с фоновой картинкой.",
   "Following your system, which is {a} right now.": "Следует теме системы, сейчас: {a}.",
   "dark": "тёмная",
@@ -1044,7 +1046,6 @@
   "Paused while the official AULA driver is open": "Пауза, пока открыт официальный драйвер AULA",
   // Per-key > Colour > Image (image-paint-ui.js)
   "Image": "Изображение",
-  "Choose picture": "Выбрать картинку",
   "No picture yet.": "Картинки пока нет.",
   "Fit frame": "Вписать рамку",
   "Remove": "Удалить",

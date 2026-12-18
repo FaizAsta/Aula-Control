@@ -25,6 +25,19 @@
   const BANDS = 16;
   const EFFECT = 'Audio dance - soft';
 
+  // Real music loses energy towards the highs (about 4.5 dB per octave), so a plain spectrum is tall on the left and short on the right.
+  // A spectrum analyser makes up for that with a tilt; the bars then show where the sound is bumped, not just where music always is loud.
+  const TILT_DB_PER_OCTAVE = 4.5;
+  const TILT_FROM_HZ = 1000; // the band around 1 kHz is left as it is; lower bands are pulled down, higher ones lifted
+  const DB_RANGE = 65; // the analyser's maxDecibels - minDecibels (music-fx.js: -20 and -85): one byte step is DB_RANGE / 255 dB
+  // How much of each band's own recent loudest level (against the loudest band of all) its bar is measured against: 0 = every band
+  // against the one loudest band (the old behaviour), 1 = every band against itself. Mostly itself, so each side of the board gets
+  // the same room to move.
+  const OWN_RANGE = 0.7;
+  // A bar spans this much of the analyser's range below the band's loudest recent level (0.4 = about 26 dB): the height is in decibels,
+  // as on a real equaliser, so a band that is bumped by 10 dB moves its bar by the same amount on the left and on the right.
+  const WINDOW = 0.4;
+
   /** Fully saturated colour for a hue in turns (0..1). */
   function hue(h) {
     const f = (n) => 255 * (1 - clamp01(Math.min((n + h * 6) % 6, 4 - ((n + h * 6) % 6))));
@@ -62,6 +75,7 @@
       this.bins = opts.bins || 1024;
       this.sampleRate = opts.sampleRate || 48000;
       this.edges = bandEdges(this.bands, this.bins, this.sampleRate);
+      this.tilt = this._tilts();
       this.gain = 1; // the Gain factor slider
       this.release = 220; // ms a bar takes to fall, from the Smoothness slider
       this.reset();
@@ -71,6 +85,8 @@
       this.levels = new Float32Array(this.bands); // smoothed, 0..1, what the keys show
       this.raw = new Float32Array(this.bands); // this frame, before smoothing
       this.peak = 0.25; // automatic gain: the loudest recent level, so a quiet song and a loud one both fill the keyboard
+      this.bandPeak = new Float32Array(this.bands).fill(0.25); // the same for every band on its own, so no side of the board stays small
+      this.target = new Float32Array(this.bands); // this frame's bar height per band, before attack / release
       this.bassAvg = 0;
       this.lastBass = 0;
       this.t = 0; // ms of sound analysed
@@ -87,6 +103,19 @@
       this.bins = bins;
       this.sampleRate = sampleRate;
       this.edges = bandEdges(this.bands, bins, sampleRate);
+      this.tilt = this._tilts();
+    }
+
+    /** The tilt of every band as a value to add to its 0..1 level: a band's centre frequency, in octaves from 1 kHz, times the slope. */
+    _tilts() {
+      const nyq = this.sampleRate / 2;
+      const out = new Float32Array(this.bands);
+      for (let b = 0; b < this.bands; b++) {
+        const mid = Math.max(1, (this.edges[b] + Math.max(this.edges[b] + 1, this.edges[b + 1])) / 2);
+        const hz = clamp((mid / this.bins) * nyq, 20, nyq);
+        out[b] = (TILT_DB_PER_OCTAVE * Math.log2(hz / TILT_FROM_HZ)) / DB_RANGE;
+      }
+      return out;
     }
 
     /**
@@ -98,29 +127,42 @@
       dt = clamp(dt || 0, 1, 250);
       this.t += dt;
 
-      // 1. band energy, with a gentle tilt: highs carry far less energy than lows in real music
+      // 1. band energy. The bytes are decibels (0 = minDecibels, 255 = maxDecibels), so the tilt is simply added. It only counts where
+      //    there is sound: an empty band stays empty instead of being lifted into a bar of hiss.
       let top = 0;
+      let heard = 0;
       for (let b = 0; b < n; b++) {
         const a = this.edges[b];
         const z = Math.max(a + 1, this.edges[b + 1]);
         let sum = 0;
         for (let i = a; i < z && i < freq.length; i++) sum += freq[i];
-        const v = (sum / Math.max(1, z - a) / 255) * (0.8 + 0.7 * (b / Math.max(1, n - 1)));
+        const base = sum / Math.max(1, z - a) / 255;
+        const v = Math.max(0, base + this.tilt[b] * clamp01((base - 0.02) / 0.1));
         this.raw[b] = v;
         if (v > top) top = v;
+        if (base > heard) heard = base;
       }
 
-      // 2. automatic gain: follow the loudest band up at once, let go slowly, and never amplify near-silence
-      this.peak = Math.max(0.18, top, this.peak * Math.exp(-dt / 6000));
-      const gain = this.gain / this.peak;
-      const silent = top < 0.02;
+      // 2. automatic gain: the loudest band follows up at once and lets go slowly, and so does every band on its own. A band is
+      //    measured mostly against itself, so a quiet treble bar has as much room as a loud bass bar: each one shows how far
+      //    that part of the sound is bumped. Near-silence is never amplified.
+      const slow = Math.exp(-dt / 6000);
+      this.peak = Math.max(0.18, top, this.peak * slow);
+      const silent = heard < 0.02;
+      const own = Math.exp(-dt / 8000);
+      for (let b = 0; b < n; b++) this.bandPeak[b] = Math.max(this.raw[b], this.bandPeak[b] * own);
 
-      // 3. contrast, then attack / release per band
+      // 3. height in decibels below the band's reference, contrast, then attack / release per band
       const up = 1 - Math.exp(-dt / 30);
       const down = 1 - Math.exp(-dt / this.release);
       let sum = 0;
       for (let b = 0; b < n; b++) {
-        const target = silent ? 0 : Math.pow(clamp01(this.raw[b] * gain), 1.35);
+        const ref = Math.max(0.18, this.peak + (this.bandPeak[b] - this.peak) * OWN_RANGE);
+        const v = this.raw[b] * this.gain;
+        const heightOf = clamp01(1 - (ref - v) / WINDOW); // 1 at the reference, 0 at WINDOW below it
+        const present = clamp01((this.raw[b] - 0.03) / 0.12); // a band with next to no sound is dark, whatever the reference says
+        const target = silent ? 0 : Math.pow(heightOf, 1.35) * present;
+        this.target[b] = target;
         const cur = this.levels[b];
         this.levels[b] = cur + (target - cur) * (target > cur ? up : down);
         sum += this.levels[b];
@@ -130,7 +172,7 @@
       // 4. beat: the bass jumps above its own recent average, not more often than every 190 ms
       let bass = 0;
       const nb = Math.max(1, Math.round(n / 6));
-      for (let b = 0; b < nb; b++) bass += silent ? 0 : Math.pow(clamp01(this.raw[b] * gain), 1.35);
+      for (let b = 0; b < nb; b++) bass += this.target[b];
       bass /= nb;
       this.beat = false;
       const rising = bass > this.lastBass;
@@ -262,7 +304,9 @@
    * loudness and jumps with every beat. `rgb` is already scaled by the strength, `k` is that strength (0..1).
    */
   function boardLook(st, opts = {}) {
-    const k = clamp01(Math.max(st.level * 1.7, st.pulse * 0.95));
+    // The loudness is the mean of the bars, which sits around 0.7 while music plays, so it is bent down (a plain level * 1.7 sat at full
+    // strength all the time and the board never followed the sound): about 0.5 at a level of 0.6, full strength from about 0.85.
+    const k = clamp01(Math.max(1.5 * Math.pow(clamp01(st.level), 2.2), st.pulse * 0.95));
     const c = opts.colorful === false ? opts.color || [0, 255, 0] : hue(fract(st.t / 6000 + st.beats * 0.11));
     const q = (v) => Math.round((v * k * dimOf(opts)) / 4) * 4; // steps of 4: a tiny change is not worth a report on a slow link
     return { k, rgb: [q(c[0]), q(c[1]), q(c[2])].map((v) => Math.min(255, v)) };
