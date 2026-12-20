@@ -130,13 +130,6 @@ void main() {
       k = vec4(0.0, 0.0, 0.0, ia) + k * (1.0 - ia);
     }
 
-    // rim light from 45 degrees
-    float w = ceil(u_dpr / 3.0);
-    float band = 1.0 - smoothstep(w * 0.5, w * 1.5, -px);
-    float lit = dot(gradBox(local, half_, min(r * 1.5, half_.y)), vec2(0.7071, 0.7071));
-    float ra = 0.38 * abs(lit) * band * u_p;
-    k = vec4(vec3(step(0.0, lit)) * ra, ra) + k * (1.0 - ra);
-
     col = mix(outside, k, cv);
   }
 

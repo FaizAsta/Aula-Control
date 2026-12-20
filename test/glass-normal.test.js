@@ -123,7 +123,7 @@ test('glass.js: light glass builds nothing per surface: its flush only marks, be
   const lightBranch = flush.indexOf('isLight()');
   assert.ok(lightBranch > 0, 'flush has a light-glass branch');
   assert.ok(lightBranch < flush.indexOf('ensureDefs()'), 'the light branch comes before the filters are made');
-  assert.ok(/markNormal\(el\)/.test(flush.slice(lightBranch, flush.indexOf('ensureDefs()'))));
+  assert.ok(/markNormal\(el, isSmall\(el, w, h\)\)/.test(flush.slice(lightBranch, flush.indexOf('ensureDefs()'))));
   // start(): light glass does not build the SVG holder or warm up maps
   const start = js.slice(js.indexOf('function start()'), js.indexOf('function leaveRealistic'));
   assert.ok(/isLight\(\)\) applyNormal\(\);\s*else ensureDefs\(\)/.test(start));

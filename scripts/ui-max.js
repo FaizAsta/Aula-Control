@@ -75,9 +75,10 @@ async function page(devices, opts = {}) {
     doc.getElementById('mxFill').click();
     await wait(20);
     check(A.max.max.keyColors.size === 80, 'Fill all keys');
-    doc.getElementById('mxRainbow').click();
+    doc.querySelector('#mxPaintWith [data-paint="gradient"]').click();
+    doc.getElementById('mxFillAll').click();
     await wait(20);
-    check(new Set([...A.max.max.keyColors.values()].map((c) => c.join())).size > 10, 'Rainbow paints many colours');
+    check(new Set([...A.max.max.keyColors.values()].map((c) => c.join())).size > 10, 'Gradient paints many colours');
     cable.sent.length = 0;
     doc.getElementById('mxApplyK').click();
     check(await until(() => A.max.max.last && A.max.max.last.name === 'per-key colours' && A.max.max.last.ok, 5000), `Apply per-key succeeds: ${A.max.max.last && A.max.max.last.error}`);

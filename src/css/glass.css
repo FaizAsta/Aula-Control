@@ -198,7 +198,7 @@ html.glass .btn.primary.ag { background: color-mix(in srgb, rgb(var(--ctl-ink)) 
 html.glass .btn.primary.ag:hover:not(:disabled) { background: color-mix(in srgb, rgb(var(--ctl-ink)) 52%, transparent); }
 html.glass .btn.primary.ag:disabled { background: rgb(255 255 255 / 0.06); color: var(--muted); }
 html.glass .btn.ghost.ag { color: var(--text); }
-html.glass .btn.ag:active:not(:disabled), html.glass .pill-btn.ag:active { transform: scale(1.05); }
+html.glass .btn.ag:active:not(:disabled), html.glass .pill-btn.ag:active, html.glass .icon-btn.ag:active { transform: scale(1.05); }
 
 html.glass[data-theme="light"] .ag {
   backdrop-filter: var(--ag-filter) saturate(1.5) brightness(1.06) !important;
@@ -212,7 +212,7 @@ html.glass :is(.effect, .hm-dev, .sp-card, .lp-card).ag:hover:not(:disabled) { b
 html.glass :is(.sup-pop, .upd-card).ag { box-shadow: var(--ag-rim), var(--sh-pop); }
 html.glass .bat-bar.ag { box-shadow: var(--ag-rim), var(--sh-sm); }
 /* the buttons' hover (home.css) painted the Classic shadow over the glass one; here the hover lifts the soft halo instead */
-html.glass .btn.ag:hover:not(:disabled), html.glass .pill-btn.ag:hover:not(:disabled) { box-shadow: var(--ag-rim), var(--sh-ctl-up); }
+html.glass .btn.ag:hover:not(:disabled), html.glass .pill-btn.ag:hover:not(:disabled), html.glass .icon-btn.ag:hover:not(:disabled) { box-shadow: var(--ag-rim), var(--sh-ctl-up); }
 
 /* ---- 4. Tab bar: the lens that slides under the selected tab is glass too ----------------------------------------- */
 html.glass .tab-ind.ag, html.glass .tab-ind.ag:hover {
@@ -405,7 +405,7 @@ html.glass[data-theme="light"] .bat-bar.ag { background: rgb(255 255 255 / calc(
   html.glass .ag, html.glass .ag-panel::after { box-shadow: inset 0 0 0 1px rgb(var(--ink) / 0.22); } /* no see-through glass, so no reflection: a plain edge instead */
   html.glass :is(.effect, .hm-dev, .sp-card, .lp-card, .sup-pop, .upd-card, .bat-bar).ag,
   html.glass :is(.effect, .hm-dev, .sp-card, .lp-card).ag:hover:not(:disabled),
-  html.glass :is(.btn, .pill-btn).ag:hover:not(:disabled) { box-shadow: inset 0 0 0 1px rgb(var(--ink) / 0.22); } /* the size tiers of the soft shadow (section 2b) keep the plain edge too */
+  html.glass :is(.btn, .pill-btn, .icon-btn).ag:hover:not(:disabled) { box-shadow: inset 0 0 0 1px rgb(var(--ink) / 0.22); } /* the size tiers of the soft shadow (section 2b) keep the plain edge too */
   html.glass .ag-scroll-thumb.ag, html.glass :is(.ag-scroll:hover, .ag-scroll.held) .ag-scroll-thumb.ag { backdrop-filter: none !important; background: rgb(var(--ink) / 0.5); }
 }
 

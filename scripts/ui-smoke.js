@@ -130,10 +130,10 @@ if (require.main === module) {
       await wait(20);
       doc.getElementById('pkPaintSel').click();
       await wait(40);
-      // Turn all off, then Fill all keys with each kind of paint (solid, gradient, rainbow).
+      // Turn all off, then Fill all keys with each kind of paint (solid, gradient).
       doc.getElementById('pkBlack').click();
       await wait(30);
-      for (const mode of ['solid', 'gradient', 'rainbow']) {
+      for (const mode of ['solid', 'gradient']) {
         doc.querySelector(`#segPaint [data-paint="${mode}"]`).click();
         await wait(20);
         doc.getElementById('pkAll').click();

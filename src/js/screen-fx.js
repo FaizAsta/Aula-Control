@@ -382,12 +382,13 @@
     return ok;
   }
 
-  /** Music rhythm and Screen sync both own the keyboard's live mode: whichever starts second ends the first, putting its lighting back. */
+  /** Music rhythm, Screen sync and GIF lighting (gif-fx.js) all own the keyboard's live mode: whichever starts second ends the others, putting their lighting back. */
   async function stopMusic() {
-    const m = window.AulaMusicFx;
-    if (!m || typeof m.running !== 'function') return;
-    const busy = m.running() || !!(m.state && m.state.starting);
-    if (busy && typeof m.stop === 'function') await m.stop({ restore: true });
+    for (const m of [window.AulaMusicFx, window.AulaGifFx]) {
+      if (!m || typeof m.running !== 'function') continue;
+      const busy = m.running() || !!(m.state && m.state.starting);
+      if (busy && typeof m.stop === 'function') await m.stop({ restore: true });
+    }
   }
 
   const settings = () => ({ mode: set.mode, bright: set.bright, sat: set.sat, smooth: set.smooth });

@@ -527,11 +527,12 @@
     return ok;
   }
 
-  /** Music rhythm and Screen sync (screen-fx.js) both own the keyboard's live mode: whichever starts second ends the first, putting its lighting back. */
+  /** Music rhythm, Screen sync (screen-fx.js) and GIF lighting (gif-fx.js) all own the keyboard's live mode: whichever starts second ends the others, putting their lighting back. */
   async function stopScreen() {
-    const o = window.AulaScreenFx;
-    if (!o || typeof o.running !== 'function') return;
-    if ((o.running() || !!(o.state && o.state.starting)) && typeof o.stop === 'function') await o.stop({ restore: true });
+    for (const o of [window.AulaScreenFx, window.AulaGifFx]) {
+      if (!o || typeof o.running !== 'function') continue;
+      if ((o.running() || !!(o.state && o.state.starting)) && typeof o.stop === 'function') await o.stop({ restore: true });
+    }
   }
 
   async function start() {

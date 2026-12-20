@@ -34,11 +34,11 @@ function loadGlass(saved) {
 // Refraction 0 is the light glass: nothing to build, so the tiny page is enough while the glass is on.
 const LIGHT = { blur: 2.5, bezel: 14, amount: 0, chroma: 0 };
 
-test('glass.js: 50 is the tint the glass always had, 100 is fully clear, 0 is fully solid', () => {
+test('glass.js: 35 is the Default look, 50 is the tint the glass used to have, 100 is fully clear, 0 is fully solid', () => {
   const { G } = loadGlass(null);
-  assert.strictEqual(G.DEFAULT_TRANSPARENCY, 50);
+  assert.strictEqual(G.DEFAULT_TRANSPARENCY, 35);
   assert.deepStrictEqual([...G.TRANSPARENCY_LIMITS], [0, 100]);
-  assert.strictEqual(G.tintScale(50), 1, 'the default multiplies every tint by 1: nothing changes for anybody');
+  assert.strictEqual(G.tintScale(50), 1, 'the old tint (50) multiplies every tint by 1');
   assert.strictEqual(G.solidScale(50), 0, 'and pushes none of them towards opaque');
   assert.strictEqual(G.tintScale(100), 0, 'fully clear: no tint at all');
   assert.strictEqual(G.solidScale(100), 0, 'fully clear: nothing is pushed towards opaque either');
@@ -58,30 +58,32 @@ test('glass.js: 50 is the tint the glass always had, 100 is fully clear, 0 is fu
   }
   assert.ok(G.solidScale(25) > 0 && G.solidScale(25) < 1, 'between 0 and 50 it is a step in between, not a switch');
   assert.ok(G.tintScale(75) > 0 && G.tintScale(75) < 1, 'and so is the clear half');
-  assert.strictEqual(G.solidScale('x'), 0, 'nonsense is the default look');
+  assert.strictEqual(G.solidScale('x'), G.solidScale(35), 'nonsense is the default look (35)');
 });
 
 test('glass.js: Transparency is cleaned: unknown values are the default, the rest is held to 0..100', () => {
   const { G } = loadGlass(null);
-  for (const bad of [undefined, null, '', 'x', NaN, {}, [], Infinity]) assert.strictEqual(G.cleanTransparency(bad), 50, String(bad));
+  for (const bad of [undefined, null, '', 'x', NaN, {}, [], Infinity]) assert.strictEqual(G.cleanTransparency(bad), 35, String(bad));
   assert.strictEqual(G.cleanTransparency(-20), 0);
   assert.strictEqual(G.cleanTransparency(250), 100);
   assert.strictEqual(G.cleanTransparency('35'), 35, 'text counts too');
-  assert.strictEqual(G.tintScale('x'), 1, 'nonsense is the default look');
-  assert.strictEqual(G.solidScale('x'), 0);
+  assert.strictEqual(G.tintScale('x'), 1, 'nonsense is the default look (35 keeps the full tint)');
+  assert.strictEqual(G.solidScale('x'), G.solidScale(35));
 });
 
 test('glass.js: the saved Transparency is read; nothing saved is the default', () => {
-  assert.strictEqual(loadGlass(null).G.transparency(), 50);
+  assert.strictEqual(loadGlass(null).G.transparency(), 35);
   assert.strictEqual(loadGlass({ glassTransparency: 80 }).G.transparency(), 80);
-  assert.strictEqual(loadGlass({ glassTransparency: 'junk' }).G.transparency(), 50);
+  assert.strictEqual(loadGlass({ glassTransparency: 'junk' }).G.transparency(), 35);
   assert.strictEqual(loadGlass({ glassTransparency: 900 }).G.transparency(), 100);
 });
 
 test('glass.js: while the glass is on, --ag-tint and --ag-solid are on <html>; Classic never has them', () => {
   const on = loadGlass({ style: 'glass', glass: LIGHT });
   assert.strictEqual(on.vars.get('--ag-tint'), '1', 'default: the old tint, exactly');
-  assert.strictEqual(on.vars.get('--ag-solid'), '0', 'default: nothing pushed towards opaque');
+  assert.strictEqual(on.vars.get('--ag-solid'), String(on.G.solidScale(35)), 'default (35): a little pushed towards opaque');
+  const old = loadGlass({ style: 'glass', glass: LIGHT, glassTransparency: 50 });
+  assert.strictEqual(old.vars.get('--ag-solid'), '0', 'the old 50: nothing pushed towards opaque');
   const clear = loadGlass({ style: 'glass', glass: LIGHT, glassTransparency: 100 });
   assert.strictEqual(clear.vars.get('--ag-tint'), '0');
   assert.strictEqual(clear.vars.get('--ag-solid'), '0');
@@ -99,8 +101,9 @@ test('glass.js: setTransparency moves the tint at once, and switching the style 
   assert.strictEqual(vars.get('--ag-tint'), String(G.tintScale(75)));
   assert.strictEqual(vars.get('--ag-solid'), '0', 'the clear half pushes nothing towards opaque');
   G.setTransparency('nonsense');
-  assert.strictEqual(G.transparency(), 50, 'an unknown value is the default');
+  assert.strictEqual(G.transparency(), 35, 'an unknown value is the default');
   assert.strictEqual(vars.get('--ag-tint'), '1');
+  assert.strictEqual(vars.get('--ag-solid'), String(G.solidScale(35)));
   G.setTransparency(10);
   assert.strictEqual(vars.get('--ag-solid'), String(G.solidScale(10)), 'the solid half moves --ag-solid');
   G.set(false);
@@ -193,7 +196,7 @@ test('index.html + app.js: Transparency sits in Customise after Blur; the look b
   assert.ok(at('id="glassCustom"') < at('<b>Transparency</b>') && at('<b>Transparency</b>') < at('id="glassReset"'), 'inside Customise');
   assert.ok(at('id="gBlur"') < at('<b>Transparency</b>') && at('<b>Transparency</b>') < at('id="gBezel"'), 'after Blur, before Edge width');
   const row = html.slice(at('<b>Transparency</b>'), at('<b>Edge width</b>'));
-  assert.ok(/id="gTransparency"[^>]*data-glass-transparency[^>]*type="range"[^>]*min="0"[^>]*max="100"[^>]*value="50"[^>]*aria-label="Transparency"/.test(row));
+  assert.ok(/id="gTransparency"[^>]*data-glass-transparency[^>]*type="range"[^>]*min="0"[^>]*max="100"[^>]*value="35"[^>]*aria-label="Transparency"/.test(row));
   assert.ok(row.includes('id="gTransparencyVal"'), 'it shows its number');
   assert.ok(!/data-glass="transparency"/.test(html), 'it is not one of the four sliders');
   assert.ok(html.includes('Set the blur, transparency, edge width'), 'the Customise hint names it');
@@ -207,14 +210,14 @@ test('index.html + app.js: Transparency sits in Customise after Blur; the look b
   const look = app.slice(app.indexOf("for (const b of $$('#segGlass .seg-btn'))"), app.indexOf("const gTr = $('#gTransparency')"));
   assert.ok(look.length > 0 && !/setTransparency|glassTransparency/.test(look), 'a ready-made look does not touch it');
   const reset = app.slice(app.indexOf("$('#glassReset')"), app.indexOf('// theme page: background'));
-  assert.ok(/prefs\.glassTransparency = G\.DEFAULT_TRANSPARENCY/.test(reset) && /G\.setTransparency\(prefs\.glassTransparency\)/.test(reset), 'Reset goes back to 50 too');
+  assert.ok(/prefs\.glassTransparency = G\.DEFAULT_TRANSPARENCY/.test(reset) && /G\.setTransparency\(prefs\.glassTransparency\)/.test(reset), 'Reset goes back to 35 too');
 });
 
 test('Transparency has a Russian and an Arabic text, and the Customise hint was renamed in both', () => {
   for (const code of ['ru', 'ar']) {
     const t = src('js', `i18n-${code}.js`);
     assert.ok(/^ {2}"Transparency": "[^"]+",$/m.test(t), `${code}: the label`);
-    assert.ok(t.includes('"How see-through the glass is. Lower is more solid, higher shows more of the picture. 50% is the usual look."'), `${code}: the hint`);
+    assert.ok(t.includes('"How see-through the glass is. Lower is more solid, higher shows more of the picture. 35% is the Default look."'), `${code}: the hint`);
     assert.ok(t.includes('"Set the blur, transparency, edge width, refraction and colour fringe yourself.'), `${code}: the Customise hint`);
     assert.ok(!t.includes('"Set the blur, edge width, refraction'), `${code}: the old hint is gone`);
   }

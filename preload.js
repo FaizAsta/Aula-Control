@@ -35,6 +35,13 @@ contextBridge.exposeInMainWorld('aulaHost', {
   saveBackgroundPicture: (bytes) => ipcRenderer.invoke('host:save-bg-picture', bytes), // a shrunk picture -> kept as a file for the recently used list
   readBackgroundPicture: (name) => ipcRenderer.invoke('host:read-bg-picture', String(name || '')),
   tidyBackgroundVideo: (keep) => ipcRenderer.invoke('host:tidy-bg-video', Array.isArray(keep) ? keep.map(String) : String(keep || '')), // delete the kept files except these
+  // GIF lighting: the GIFs the person added are kept as files by the main process (gifstore.js). Bytes go in, a name comes back, and back again.
+  gifs: {
+    save: (bytes) => ipcRenderer.invoke('host:gif-save', bytes),
+    read: (name) => ipcRenderer.invoke('host:gif-read', String(name || '')),
+    remove: (name) => ipcRenderer.invoke('host:gif-remove', String(name || '')),
+    tidy: (keep) => ipcRenderer.invoke('host:gif-tidy', Array.isArray(keep) ? keep.map(String) : []),
+  },
   loadMemory: () => ipcRenderer.sendSync('host:mem-load'),
   setMemory: (key, value) => ipcRenderer.send('host:mem-set', key, value),
   removeMemory: (key) => ipcRenderer.send('host:mem-remove', key),

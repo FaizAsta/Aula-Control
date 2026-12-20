@@ -131,8 +131,8 @@
   prefs.stageBgOn = prefs.stageBgOn === true;
   document.documentElement.classList.toggle('no-stage-bg', !prefs.stageBgOn); // lite.css (Classic) does the rest; Liquid glass ignores it
   if (G) prefs.glass = G.fromSaved(prefs.glass); // the four Liquid glass sliders (the old Blur glass numbers are the Default look now)
-  if (G) prefs.glassTransparency = G.cleanTransparency(prefs.glassTransparency); // Customise > Transparency (0 to 100, 50 is the usual tint); saved on its own like the edge shape
-  if (G) prefs.glassRim = G.cleanRim(prefs.glassRim); // Customise > Rim thickness (0 to 300 %, 100 is the usual rim); saved on its own too
+  if (G) prefs.glassTransparency = G.cleanTransparency(prefs.glassTransparency); // Customise > Transparency (0 to 100, 35 is the Default look); saved on its own like the edge shape
+  if (G) prefs.glassRim = G.cleanRim(prefs.glassRim); // Customise > Rim thickness (0 to 300 %, 0 is the Default look); saved on its own too
   if (G) prefs.glassShape = G.cleanShape(prefs.glassShape); // Customise > Edge shape (circle or squircle); not one of the four numbers, so a look button does not change it
   if (G) prefs.glassEngine = G.cleanEngine(prefs.glassEngine); // Glass engine (original or ios27); saved on its own, a look button and Reset do not change it
   delete prefs.glassType; // the old Normal / Realistic choice: Realistic is the only Liquid glass now, so the key is dropped on the next save
@@ -696,6 +696,9 @@
             prefs.pkB = pk.b;
             savePrefs();
             syncPaintUI();
+            // One click colours the keys too: the selected ones if there are any, else the whole keyboard.
+            if (sel.size) paintLeds([...sel], true);
+            else paintLeds(ALL_LEDS);
             render();
           },
         }),
@@ -706,10 +709,9 @@
   // Per-key paint: what Brush, Paint selected and Fill all keys paint with. One of three:
   //   solid    the start colour on every key
   //   gradient the start colour on the left running into the end colour on the right
-  //   rainbow  the colours of the rainbow, left to right
   // The picker, hex box and quick colours edit the "active" stop (start or end), so there is only one place to choose a colour.
   //   image    a picture: every key takes the colour of the part of the picture under it (image-paint.js, image-paint-ui.js)
-  const PAINT_MODES = ['solid', 'gradient', 'rainbow', 'image'];
+  const PAINT_MODES = ['solid', 'gradient', 'image']; // a saved 'rainbow' from an older version is not in this list, so it falls back to 'solid' below
   const HEX6 = /^#[0-9a-f]{6}$/i;
   const pk = { a: HEX6.test(prefs.pkA) ? prefs.pkA.toLowerCase() : '#7cd6ff', b: HEX6.test(prefs.pkB) ? prefs.pkB.toLowerCase() : '#ff2fa0', stop: 'a' };
   prefs.paint = PAINT_MODES.includes(prefs.paint) ? prefs.paint : 'solid';
@@ -740,15 +742,13 @@
     : null;
   const imageReady = () => !!IMG && IMG.hasImage();
 
-  const rainbowAt = (t) => P.hsv(t * 0.85, 1, 1);
   /** The colour for a place t (0 = left edge of the keyboard, 1 = right edge) with the paint that is chosen now. */
   function pkColorAt(t) {
     const a = P.hexToRgb(pk.a) || [255, 255, 255];
-    if (prefs.paint === 'rainbow') return rainbowAt(t);
     if (prefs.paint === 'gradient') return P.mix(a, P.hexToRgb(pk.b) || [255, 255, 255], t);
     return a;
   }
-  /** The span (of key centres) a gradient or rainbow runs across: the whole keyboard, or just the given keys. */
+  /** The span (of key centres) a gradient runs across: the whole keyboard, or just the given keys. */
   function pkSpan(leds) {
     const sp = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
     for (const led of leds) {
@@ -770,7 +770,7 @@
     return prefs.pkDir === 'y' ? ny : prefs.pkDir === 'xy' ? (nx + ny) / 2 : nx;
   }
   /**
-   * Paints the given keys with the chosen paint. fit = true runs a gradient or rainbow across just these keys (Paint selected: a
+   * Paints the given keys with the chosen paint. fit = true runs a gradient across just these keys (Paint selected: a
    * row you selected goes from the start colour to the end colour); otherwise it runs across the whole keyboard (Fill all keys,
    * and Brush, so a stroke matches what Fill all keys would give).
    */
@@ -811,10 +811,7 @@
       b.style.setProperty('--pk-c', pk[which]);
       b.setAttribute('aria-pressed', pk.stop === which ? 'true' : 'false');
     }
-    const cols = [];
-    if (mode === 'rainbow') for (let i = 0; i <= 10; i++) cols.push(hexOf(rainbowAt(i / 10)));
-    else cols.push(pk.a, pk.b);
-    $('#pkBar').style.background = `linear-gradient(90deg, ${cols.join(', ')})`;
+    $('#pkBar').style.background = `linear-gradient(90deg, ${pk.a}, ${pk.b})`;
     for (const b of $$('#segDir .seg-btn')) b.setAttribute('aria-checked', b.dataset.dir === prefs.pkDir ? 'true' : 'false');
     $('#segDir').style.setProperty('--i', PAINT_DIRS.indexOf(prefs.pkDir));
     for (const b of $$('#pkPresets .pk-preset')) {
@@ -1277,7 +1274,7 @@
     for (const b of $$('#segTool .seg-btn')) b.setAttribute('aria-checked', b.dataset.tool === prefs.tool ? 'true' : 'false');
     $('#segTool').style.setProperty('--i', prefs.tool === 'brush' ? 1 : 0);
     const imgMode = prefs.paint === 'image';
-    const withWhat = prefs.paint === 'gradient' ? 'the gradient below (each key gets the colour for its place, left to right)' : prefs.paint === 'rainbow' ? 'the rainbow below (each key gets the colour for its place, left to right)' : imgMode ? 'the picture on the right (each key gets the colour of the part of the picture under it)' : 'the colour below';
+    const withWhat = prefs.paint === 'gradient' ? 'the gradient below (each key gets the colour for its place, left to right)' : imgMode ? 'the picture on the right (each key gets the colour of the part of the picture under it)' : 'the colour below';
     if (IMG) {
       IMG.refresh();
       IMG.setEnabled(ready);
@@ -1891,8 +1888,6 @@
   function paintOpacity(op) {
     $('#appBg').style.setProperty('--bg-opacity', String(op));
     $('#appBgVideo').style.setProperty('--bg-opacity', String(op)); // the video is a layer of its own, so it needs the value too
-    document.documentElement.style.setProperty('--ag-bgop', String(op)); // Liquid glass reads it to give the words a halo on a strong picture (js/glass.js, css/glass-legible.css)
-    if (G && G.syncLegible) G.syncLegible();
     const rng = $('#bgOpacity');
     const pct = Math.round(op * 100);
     if (+rng.value !== pct) rng.value = pct;
@@ -3141,8 +3136,8 @@
     $('#glassReset').addEventListener('click', () => {
       prefs.glass = G.clean(null);
       prefs.glassShape = G.DEFAULT_SHAPE; // Reset is back to the Default look, edge shape included
-      prefs.glassTransparency = G.DEFAULT_TRANSPARENCY; // and the usual tint
-      prefs.glassRim = G.DEFAULT_RIM; // and the usual rim
+      prefs.glassTransparency = G.DEFAULT_TRANSPARENCY; // and the Default tint (35)
+      prefs.glassRim = G.DEFAULT_RIM; // and the Default rim (0, no white rim)
       G.setRim(prefs.glassRim);
       G.setParams(prefs.glass);
       G.setShape(prefs.glassShape);

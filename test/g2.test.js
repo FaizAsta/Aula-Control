@@ -128,7 +128,7 @@ test('g2: glass.js tags every surface, draws the maps with the same corner, and 
   assert.ok(/g2: d\.g2/.test(glass), 'the graphics card is told the corner');
   assert.ok(/const e = edgeAt\(cx, cy, hw, hh, mr, n\)/.test(glass) && /const e = edgeAt\(cx, cy, hw, hh, r, n\)/.test(glass), 'both maps use the shared edge');
   assert.ok(/el\.style\.removeProperty\('corner-shape'\);\s*el\._agG2 = undefined;/.test(glass), 'released glass loses its corner');
-  assert.ok(/marks\.push\(\[el, G2 \? el\.offsetWidth/.test(glass), 'light glass is measured and tagged too');
+  assert.ok(/marks\.push\(\[el, el\.offsetWidth, el\.offsetHeight, G2 \? cornerOf\(el\)/.test(glass) && /if \(G2 && w && h\) tagCorner/.test(glass), 'light glass is measured and tagged too');
   assert.ok(/g2Key\(n\)/.test(glass), 'the filters and maps are cached per corner');
 });
 

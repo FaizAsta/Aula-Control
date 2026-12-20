@@ -159,7 +159,7 @@ test('glass.js: maps are drawn at CSS pixels, only along the rim, and filters no
   assert.ok(/new Uint32Array\(px\.buffer\)\.fill\(FLAT\[0\]\)/.test(js), 'the flat middle of the map is filled in one go');
   assert.ok(/side \* 2 >= mw/.test(js) && /for \(let x = 0; x < side; x\+\+\) cell\(x, y\)/.test(js), 'rows away from the top and bottom only need the pixels near the two sides');
   assert.ok(js.includes('function drop(el)') && js.includes('--f.refs') || js.includes('f.refs <= 0'), 'filters must be reference counted');
-  assert.ok(js.includes("classList.remove('ag', 'ag-panel')"), 'switching back to Classic must clear panels too');
+  assert.ok(js.includes("classList.remove('ag', 'ag-panel', 'ag-sm')"), 'switching back to Classic must clear panels too');
 });
 
 test('glass.js: a filter shifts the picture at most twice, once with no colour fringe, and not at all with no bending', () => {
@@ -347,7 +347,7 @@ test('glass.js: how much the rim reflects depends on the angle of the edge, stro
 });
 
 test('glass.js: the reflection reaches a few pixels in, and a surface too small to bend fetches its colours from well inside it', () => {
-  const { G } = loadGlass({ style: 'glass' });
+  const { G } = loadGlass({ style: 'glass', glassRim: 100 }); // the rim at its full 100 %: the default look has no white rim now
   for (const [w, h] of [[12, 318], [26, 26], [42, 28], [120, 28], [300, 110], [1200, 300]]) {
     const { width, pull } = G.rimSpec(w, h);
     const side = Math.min(w, h);
@@ -404,7 +404,7 @@ test('glass.js: the sliding tab highlight, which is held and dragged, reflects m
   assert.ok(m && m[1].includes('.tab-ind') && !m[1].includes('.range-lens'), 'the tab highlight is a lens, the slider no longer wears one from here');
   assert.ok(js.includes('!panel && el.matches(LENSES)'), 'only leaves can be lenses, and the filter is told');
   assert.ok(/\$\{lens \? 'L' : ''\}/.test(js.slice(js.indexOf('function describe'), js.indexOf('function drop'))), 'a lens never shares a filter with a plain control of the same size');
-  const { G } = loadGlass({ style: 'glass' });
+  const { G } = loadGlass({ style: 'glass', glassRim: 100 }); // the rim at its full 100 %: the default look has no white rim now
   assert.ok(G.rimSpec(66, 44, true).width > G.rimSpec(66, 44, false).width, 'a lens gets a deeper band');
   assert.ok(G.rimLight(0, 1, true) > G.rimLight(0, 1, false), 'and a stronger one, on every edge');
   assert.ok(G.rimLight(0.6, 0.8, true) <= 1);
@@ -479,16 +479,30 @@ test('glass.js: Clear, Default and Frosted are ready-made looks, each inside the
   assert.strictEqual(G.PRESETS.frosted.chroma, 0, 'Frosted glass has no colour fringe');
   // Default: the numbers of the Default button in Settings (Blur 2.5 px, Edge width 14 px, Refraction 60 px, Colour fringe 0%)
   assert.deepStrictEqual({ ...G.PRESETS.default }, { blur: 2.5, bezel: 14, amount: 60, chroma: 0 });
-  // Clear and Frosted share Default's edge width and refraction; only their Blur and Colour fringe are their own
+  // Clear and Frosted share Default's edge width, refraction and colour fringe; only their Blur is their own
   for (const name of ['clear', 'frosted']) {
     assert.strictEqual(G.PRESETS[name].bezel, G.PRESETS.default.bezel, `${name} has the Default edge width`);
     assert.strictEqual(G.PRESETS[name].amount, G.PRESETS.default.amount, `${name} has the Default refraction`);
+    assert.strictEqual(G.PRESETS[name].chroma, G.PRESETS.default.chroma, `${name} has the Default colour fringe`);
   }
-  assert.deepStrictEqual({ ...G.PRESETS.clear }, { blur: 0, bezel: 14, amount: 60, chroma: 35 });
+  assert.strictEqual(G.PRESETS.clear.chroma, 0, 'Clear glass has no colour fringe either');
+  assert.deepStrictEqual({ ...G.PRESETS.clear }, { blur: 0, bezel: 14, amount: 60, chroma: 0 });
   assert.deepStrictEqual({ ...G.PRESETS.frosted }, { blur: 9, bezel: 14, amount: 60, chroma: 0 });
   // the three looks differ from each other, or one button would light for two of them
   const keys = Object.values(G.PRESETS).map((l) => JSON.stringify([l.blur, l.bezel, l.amount, l.chroma]));
   assert.strictEqual(new Set(keys).size, 3);
+});
+
+test('glass.js: Clear, Default and Frosted are the same in every number except Blur, and keep their own Blur', () => {
+  const { G } = loadGlass(null);
+  const { blur: _c, ...clear } = G.PRESETS.clear;
+  const { blur: _d, ...def } = G.PRESETS.default;
+  const { blur: _f, ...frosted } = G.PRESETS.frosted;
+  assert.deepStrictEqual(clear, def, 'Clear differs from Default in more than Blur');
+  assert.deepStrictEqual(frosted, def, 'Frosted differs from Default in more than Blur');
+  assert.deepStrictEqual([G.PRESETS.clear.blur, G.PRESETS.default.blur, G.PRESETS.frosted.blur], [0, 2.5, 9], 'the three Blur values are unchanged');
+  // each look is still told apart by its Blur alone
+  for (const name of ['clear', 'default', 'frosted']) assert.strictEqual(G.presetOf(G.PRESETS[name]), name);
 });
 
 test('glass.js: presetOf names the look the four numbers make, and says custom for any other mix', () => {
@@ -503,7 +517,7 @@ test('glass.js: presetOf names the look the four numbers make, and says custom f
   assert.strictEqual(G.presetOf({ ...G.PRESETS.default, amount: 59 }), 'custom');
   assert.strictEqual(G.presetOf({ blur: '2.5', bezel: '14', amount: '60', chroma: '0' }), 'default');
   // values the page keeps as text (from a slider) still count, and values past a limit are held to it first
-  assert.strictEqual(G.presetOf({ blur: '0', bezel: '14', amount: '60', chroma: '35' }), 'clear');
+  assert.strictEqual(G.presetOf({ blur: '0', bezel: '14', amount: '60', chroma: '0' }), 'clear');
   assert.strictEqual(G.presetOf({ blur: 99, bezel: 10, amount: 12, chroma: 0 }), 'custom');
   // a look saved by an older version (any four numbers) is kept as it is, not forced onto a preset
   const old = loadGlass({ style: 'glass', glass: { blur: 4, bezel: 20, amount: 45, chroma: 10 } }).G;
@@ -519,8 +533,13 @@ test('glass.js: the old Blur glass numbers saved by an earlier version become th
   assert.deepStrictEqual({ ...G.fromSaved(oldBlur) }, { ...G.DEFAULTS });
   assert.deepStrictEqual({ ...G.fromSaved(null) }, { ...G.DEFAULTS });
   assert.deepStrictEqual({ ...G.fromSaved({ blur: '2.5', bezel: '14', amount: '60', chroma: '30' }) }, { ...G.DEFAULTS }, 'text values count too');
+  // the numbers Clear glass had before the three looks shared one colour fringe become the Clear look, so its button stays lit
+  const oldClear = { blur: 0, bezel: 14, amount: 60, chroma: 35 };
+  assert.deepStrictEqual({ ...G.fromSaved(oldClear) }, { ...G.PRESETS.clear });
+  assert.strictEqual(G.presetOf(G.fromSaved(oldClear)), 'clear');
+  assert.deepStrictEqual({ ...loadGlass({ style: 'glass', glass: oldClear }).G.params() }, { ...G.PRESETS.clear }, 'glass.js starts on the new Clear look');
   // anything else is the person's own and stays
-  for (const own of [{ blur: 2.5, bezel: 14, amount: 0, chroma: 30 }, { blur: 3, bezel: 14, amount: 60, chroma: 30 }, { blur: 0, bezel: 14, amount: 60, chroma: 35 }, { blur: 9, bezel: 14, amount: 60, chroma: 0 }])
+  for (const own of [{ blur: 2.5, bezel: 14, amount: 0, chroma: 30 }, { blur: 3, bezel: 14, amount: 60, chroma: 30 }, { blur: 0, bezel: 14, amount: 60, chroma: 20 }, { blur: 9, bezel: 14, amount: 60, chroma: 0 }])
     assert.deepStrictEqual({ ...G.fromSaved(own) }, { ...G.clean(own) });
   // app.js reads the saved sliders the same way
   assert.ok(/prefs\.glass = G\.fromSaved\(prefs\.glass\)/.test(src('js', 'app.js')));

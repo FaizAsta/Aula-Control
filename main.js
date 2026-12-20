@@ -11,6 +11,7 @@ const updater = require('./updater');
 const pkg = require('./package.json');
 const bgLib = require('./src/js/background.js');
 const bgVideo = require('./bgvideo.js');
+const gifStore = require('./gifstore.js');
 const { usageLine } = require('./usage');
 const { createNowPlaying } = require('./nowplaying');
 const whatsNew = require('./src/js/whatsnew.js');
@@ -143,6 +144,8 @@ const memoryFile = () => path.join(app.getPath('userData'), 'aula-memory.json');
 // Where the copies of the person's background videos live (see bgvideo.js). Never inside the app package, so it survives updates.
 const bgVideoDir = () => path.join(app.getPath('userData'), bgLib.VIDEO_DIR);
 let bgVideoBusy = false; // one copy at a time
+// Where the GIFs of GIF lighting live (see gifstore.js). Never inside the app package, so it survives updates.
+const gifLightDir = () => path.join(app.getPath('userData'), 'gif-lights');
 let memory = null;
 
 // ---------------------------------------------------------------- what's new
@@ -916,6 +919,42 @@ function registerIpc() {
 
   // Traffic recorder. Only the app's own window may use these; the official driver's page has two channels of its own (below).
   const fromApp = (e) => !!win && !win.isDestroyed() && e.sender === win.webContents;
+  // GIF lighting (Lighting > Custom > GIF lighting). The page sends the bytes of a GIF it read from a file input or a drop and gets a
+  // name back; it asks for the bytes by that name. No path goes either way and only names made by gif-core.js are ever touched.
+  ipcMain.handle('host:gif-save', async (e, bytes) => {
+    if (!fromApp(e)) return { ok: false, error: 'Could not keep that GIF.' };
+    try {
+      return await gifStore.save(bytes, gifLightDir());
+    } catch (_) {
+      return { ok: false, error: 'Could not keep that GIF.' };
+    }
+  });
+  ipcMain.handle('host:gif-read', async (e, name) => {
+    if (!fromApp(e)) return { ok: false, error: 'Could not open that GIF.' };
+    try {
+      return await gifStore.read(name, gifLightDir());
+    } catch (_) {
+      return { ok: false, error: 'Could not open that GIF.' };
+    }
+  });
+  ipcMain.handle('host:gif-remove', async (e, name) => {
+    if (!fromApp(e)) return false;
+    try {
+      return await gifStore.remove(name, gifLightDir());
+    } catch (_) {
+      return false;
+    }
+  });
+  // Deletes the kept GIFs that are not in the list the page still has (a GIF taken off the list that could not be deleted then).
+  ipcMain.handle('host:gif-tidy', async (e, keep) => {
+    if (!fromApp(e)) return [];
+    try {
+      return await gifStore.tidy(gifLightDir(), Array.isArray(keep) ? keep.map(String) : []);
+    } catch (_) {
+      return [];
+    }
+  });
+
   ipcMain.on('capture:append', (e, records) => {
     if (!fromApp(e) || !Array.isArray(records)) return;
     const clean = [];

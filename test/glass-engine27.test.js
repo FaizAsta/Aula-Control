@@ -153,7 +153,7 @@ test('glass-engine27.js: the iOS 27 shader has the five things Apple changed (le
   assert.ok(/o \*= 1\.0 - uDark27/.test(out), 'the darkened edge');
   assert.ok(/float line = /.test(out) && /float glow = /.test(out), 'the crisp highlight line and the soft glow');
   assert.ok(/uCurve/.test(out), 'it follows the Edge shape');
-  assert.ok(E.IOR === 1.5 && E.LOOK.dark > 0 && E.LOOK.darkLight > 0 && E.LOOK.hi > 0);
+  assert.ok(E.IOR === 1.5 && E.LOOK.dark === 0 && E.LOOK.darkLight === 0 && E.LOOK.hi > 0 /* the darkened edge is off: no black shade on any glass */);
 });
 
 // ---- glass-gpu.js: the original program is the default, and iOS 27 is a second program built the first time it is asked for
@@ -278,7 +278,7 @@ test('glass-engine27.css: every rule starts with html.glass.ag-ios27, so the ori
   assert.ok(rules >= 8);
 });
 
-test('glass-engine27.css: the darkened edge is painted on the surfaces the graphics card does not draw, the card-drawn ones keep a hairline, light glass gets the highlights', () => {
+test('glass-engine27.css: no darkened edge anywhere (hairline only), the card-drawn ones keep a hairline, light glass gets the highlights', () => {
   const css = noComments(src('css', 'glass-engine27.css')).replace(/calc\((-?[\d.]+px) \* var\(--ag-rimk, 1\)\)/g, '$1');
   const rule = (sel) => {
     const m = css.match(new RegExp(`${sel.replace(/[.[\]"=():,*]/g, '\\$&').replace(/\s+/g, '\\s+')}\\s*\\{([^}]*)\\}`));
@@ -286,12 +286,12 @@ test('glass-engine27.css: the darkened edge is painted on the surfaces the graph
     return m[1];
   };
   const base = rule('html.glass.ag-ios27');
-  assert.ok(/--ag-rim:[\s\S]*inset 0 0 2\.5px 0\.5px rgb\(0 0 0 \/ 0\.34\)/.test(base), 'the darkened edge, dark theme');
-  assert.ok(/--ag-rim:[\s\S]*20 28 50/.test(rule('html.glass.ag-ios27[data-theme="light"]')), 'and light theme');
+  assert.ok(/--ag-rim:\s*inset 0 0 0 1px rgb\(255 255 255 \/ 0\.07\);/.test(base) && !/rgb\(0 0 0/.test(base), 'a hairline and no black, dark theme');
+  assert.ok(/--ag-rim:\s*inset 0 0 0 1px rgb\(20 28 50 \/ 0\.06\);/.test(rule('html.glass.ag-ios27[data-theme="light"]')), 'and light theme');
   const gpu = rule('html.glass.ag-ios27.glass-gpu :is(.ag, .ag-panel).ag-gpu');
   assert.ok(/--ag-rim: inset 0 0 0 1px/.test(gpu) && !/2\.5px/.test(gpu), 'the shader paints the ring: a hairline only');
   const normal = rule('html.glass.ag-ios27.glass-normal');
-  assert.ok(/inset 1\.5px 1\.5px 0 -0\.5px rgb\(255 255 255 \/ 0\.62\)/.test(normal) && /2\.5px 0\.5px/.test(normal), 'light glass: highlight and ring');
+  assert.ok(/inset 1\.5px 1\.5px 0 -0\.5px rgb\(255 255 255 \/ 0\.62\)/.test(normal) && !/2\.5px 0\.5px/.test(normal) && !/rgb\(0 0 0/.test(normal), 'light glass: highlight, no dark ring');
   assert.ok(/--ag-rim:/.test(rule('html.glass.ag-ios27.glass-normal[data-theme="light"]')));
 });
 

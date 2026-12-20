@@ -1,0 +1,28 @@
+/* =====================================================================================================================
+   Small glass. Loaded after glass-g2.css. Every rule starts with html.glass, so Classic is untouched.
+
+   js/glass.js puts .ag-sm on the little surfaces (buttons, pills, chips, dropdowns, the tab bar and its highlight, the window buttons,
+   the switchers, the scroll thumb, the battery tube; see SMALL there). They are drawn exactly as every other surface is (the graphics
+   card, the SVG filters or the light glass), so they keep the real refraction: the bend, the blur and the reflection of the picture.
+   There is NO black shade on them any more (no dark crescent down the left and right edges, no dark edge just inside): the only thing
+   painted on the edge is the hairline the Rim thickness setting asks for (0 in the default look, as for every other surface).
+
+   --ag-rim is the edge every surface already paints (box-shadow: var(--ag-rim), ...), so every state of every control (hover, focus,
+   pressed, selected) keeps using it.
+
+   WEIGHT: glass-engine27.css sets --ag-rim on the surfaces the graphics card draws with five or six classes in the selector, so the
+   selectors here repeat .ag-sm to outweigh it (a repeated class counts again).
+   ===================================================================================================================== */
+
+html.glass .ag.ag-sm.ag-sm.ag-sm.ag-sm {
+  --ag-rim: inset 0 0 0 calc(1px * var(--ag-rimk, 1)) rgb(255 255 255 / 0.06); /* the hairline of the Rim thickness setting only: no black anywhere */
+}
+html.glass[data-theme="light"] .ag.ag-sm.ag-sm.ag-sm.ag-sm {
+  --ag-rim: inset 0 0 0 1px rgb(20 28 50 / 0.06);
+}
+
+/* No see-through glass when the system asks for it: a plain edge (glass.css keeps its own for this case) */
+@media (prefers-reduced-transparency: reduce) {
+  html.glass .ag.ag-sm.ag-sm.ag-sm.ag-sm,
+  html.glass[data-theme="light"] .ag.ag-sm.ag-sm.ag-sm.ag-sm { --ag-rim: inset 0 0 0 1px rgb(var(--ink) / 0.22); }
+}

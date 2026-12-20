@@ -172,11 +172,11 @@
     const can = () => !max.busy && max.present;
 
     // ------------------------------------------------------------------ per-key paint (the F75 screen's Per-key controls)
-    // What Brush, Paint selected and Fill all keys paint with: one colour, a gradient from a start to an end colour, or a rainbow,
+    // What Brush, Paint selected and Fill all keys paint with: one colour, a gradient from a start to an end colour, or a picture,
     // running left to right, top to bottom or diagonally. Only the picture changes; Apply writes it to the keyboard.
 
     const PK_STORE = `aula.${FAM.id}.paint`;
-    const PAINTS = ['solid', 'gradient', 'rainbow', 'image']; // image: the colours come from a picture (image-paint.js, image-paint-ui.js)
+    const PAINTS = ['solid', 'gradient', 'image']; // image: the colours come from a picture (image-paint.js, image-paint-ui.js). A saved 'rainbow' from an older version is not in this list, so it falls back to 'solid'.
     const DIRS = ['x', 'y', 'xy'];
     const HEX6 = /^#[0-9a-f]{6}$/i;
     const GRADIENTS = [
@@ -309,14 +309,13 @@
 
     function pkColourAt(t) {
       const a = rgbOf(pk.a) || [255, 255, 255];
-      if (pk.paint === 'rainbow') return hue(t * 306);
       if (pk.paint === 'gradient') {
         const b = rgbOf(pk.b) || [255, 255, 255];
         return a.map((v, i) => Math.round(v + (b[i] - v) * t));
       }
       return a;
     }
-    /** The span (of key centres) a gradient or rainbow runs across. */
+    /** The span (of key centres) a gradient runs across. */
     function pkSpan(keys) {
       const sp = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
       for (const k of keys) {
@@ -334,7 +333,7 @@
       const ny = sp.y1 > sp.y0 ? (k.y + k.h / 2 - sp.y0) / (sp.y1 - sp.y0) : 0;
       return pk.dir === 'y' ? ny : pk.dir === 'xy' ? (nx + ny) / 2 : nx;
     }
-    /** Paints the given lights. fit = true runs a gradient or rainbow across just these keys (Paint selected); otherwise across the whole board. */
+    /** Paints the given lights. fit = true runs a gradient across just these keys (Paint selected); otherwise across the whole board. */
     function paintLeds(leds, fit = false) {
       if (pk.paint === 'image') {
         // The picture decides each key's colour. Nothing to paint with until one is chosen (the hint says so).
@@ -529,6 +528,7 @@
       // Music rhythm (music-fx.js) is one more card at the top of this column while it is chosen; the stock cards and Apply give way (music-fx.css)
       if (window.AulaMusicFx && window.AulaMusicFx.attach) window.AulaMusicFx.attach(controlsGroup);
       if (window.AulaScreenFx && window.AulaScreenFx.attach) window.AulaScreenFx.attach(controlsGroup); // Screen sync (screen-fx.js) is the same kind of card
+      if (window.AulaGifFx && window.AulaGifFx.attach) window.AulaGifFx.attach(controlsGroup); // and so is GIF lighting (gif-fx.js)
       // On the F75 Max each column stacks its own cards: the effects with the "Custom GIF" card under them, and the lighting controls with the
       // "Screen cover" card under them (max.css: mx-split-cover, mx-col). Every other keyboard has the two plain columns.
       const lighting = el('div', { id: 'mxLighting' },
@@ -563,7 +563,7 @@
         savePk();
         refreshPerkey();
       });
-      refs.paintSeg = pseg('mxPaintWith', 4, 'Paint with', [{ v: 'solid', label: 'Solid' }, { v: 'gradient', label: 'Gradient' }, { v: 'rainbow', label: 'Rainbow' }, { v: 'image', label: 'Image' }], 'paint', (v) => {
+      refs.paintSeg = pseg('mxPaintWith', 3, 'Paint with', [{ v: 'solid', label: 'Solid' }, { v: 'gradient', label: 'Gradient' }, { v: 'image', label: 'Image' }], 'paint', (v) => {
         pk.paint = v;
         savePk();
         syncPaint();
@@ -613,6 +613,9 @@
           pk.paint = 'gradient';
           savePk();
           syncPaint();
+          // One click colours the keys too: the selected ones if there are any, else the whole keyboard.
+          if (sel.size) paintLeds([...sel], true);
+          else paintLeds(LAYOUT.map((k) => k.led));
           renderPerkey();
         } }));
       }
@@ -779,10 +782,7 @@
         btn.style.setProperty('--pk-c', pk[which]);
         btn.setAttribute('aria-pressed', pk.stop === which ? 'true' : 'false');
       }
-      const cols = [];
-      if (pk.paint === 'rainbow') for (let i = 0; i <= 10; i++) cols.push(hexOf(hue((i / 10) * 306)));
-      else cols.push(pk.a, pk.b);
-      refs.pkBar.style.background = `linear-gradient(90deg, ${cols.join(', ')})`;
+      refs.pkBar.style.background = `linear-gradient(90deg, ${pk.a}, ${pk.b})`;
       refs.dirSeg.style.setProperty('--i', DIRS.indexOf(pk.dir));
       for (const b of refs.dirSeg.children) b.setAttribute('aria-checked', b.dataset.dir === pk.dir ? 'true' : 'false');
       for (const b of refs.presets.children) b.setAttribute('aria-pressed', pk.paint === 'gradient' && b.dataset.a === pk.a && b.dataset.b === pk.b ? 'true' : 'false');
@@ -801,7 +801,7 @@
       refs.tool.style.setProperty('--i', pk.tool === 'brush' ? 1 : 0);
       for (const b of refs.tool.children) b.setAttribute('aria-checked', b.dataset.tool === pk.tool ? 'true' : 'false');
       const imgMode = pk.paint === 'image';
-      const withWhat = pk.paint === 'gradient' ? 'the gradient below (each key gets the colour for its place)' : pk.paint === 'rainbow' ? 'the rainbow below (each key gets the colour for its place)' : imgMode ? 'the picture on the right (each key gets the colour of the part of the picture under it)' : 'the colour below';
+      const withWhat = pk.paint === 'gradient' ? 'the gradient below (each key gets the colour for its place)' : imgMode ? 'the picture on the right (each key gets the colour of the part of the picture under it)' : 'the colour below';
       if (IMG) IMG.refresh();
       $('#mxToolHint').textContent = imgMode && !imageReady()
         ? 'Choose a picture first. Moving the frame over it then colours the whole keyboard.'
@@ -837,8 +837,8 @@
      */
     function makePaint() {
       if (tab === 'perkey' || keysTab()) return (k) => max.keyColors.get(k.led) || null; // painting and key assignment always show the painted colours
-      const music = (window.AulaMusicFx && window.AulaMusicFx.paint ? window.AulaMusicFx.paint() : null) || (window.AulaScreenFx && window.AulaScreenFx.paint ? window.AulaScreenFx.paint() : null);
-      if (music) return music; // Music rhythm or Screen sync is running: the picture shows what it sends the keyboard
+      const music = (window.AulaMusicFx && window.AulaMusicFx.paint ? window.AulaMusicFx.paint() : null) || (window.AulaScreenFx && window.AulaScreenFx.paint ? window.AulaScreenFx.paint() : null) || (window.AulaGifFx && window.AulaGifFx.paint ? window.AulaGifFx.paint() : null);
+      if (music) return music; // Music rhythm, Screen sync or GIF lighting is running: the picture shows what it sends the keyboard
       const l = max.lighting;
       if (!max.present || l.mode === 0) return null;
       if (l.mode === 1 && !l.colorful) {
@@ -867,7 +867,7 @@
       return Number.isFinite(v) ? Math.min(1, Math.max(1 / n, v / n)) : 1;
     }
 
-    const musicLive = () => !!((window.AulaMusicFx && window.AulaMusicFx.paint && window.AulaMusicFx.paint()) || (window.AulaScreenFx && window.AulaScreenFx.paint && window.AulaScreenFx.paint()));
+    const musicLive = () => !!((window.AulaMusicFx && window.AulaMusicFx.paint && window.AulaMusicFx.paint()) || (window.AulaScreenFx && window.AulaScreenFx.paint && window.AulaScreenFx.paint()) || (window.AulaGifFx && window.AulaGifFx.paint && window.AulaGifFx.paint()));
     const NO_KEYS = new Set();
     /** The state the shared picture is drawn from (what app.js previewState() gives for the F75): this keyboard's lighting, as `paint`. */
     function previewState() {
@@ -1257,6 +1257,7 @@
       }
       if (window.AulaMusicFx && window.AulaMusicFx.detach) window.AulaMusicFx.detach(); // its card goes back to the F75 page, not away with this one
       if (window.AulaScreenFx && window.AulaScreenFx.detach) window.AulaScreenFx.detach(); // and so does the Screen sync card
+      if (window.AulaGifFx && window.AulaGifFx.detach) window.AulaGifFx.detach(); // and the GIF lighting card
       root.textContent = '';
       if (refs.settings) refs.settings.remove(); // the keyboard's section of Settings > Keyboard goes with it
       for (const k of Object.keys(refs)) delete refs[k];

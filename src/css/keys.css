@@ -89,7 +89,7 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr);
   grid-template-rows: 1fr auto; /* the three columns take any spare height; the brightness row keeps its own */
   padding: 0;
-  min-height: 268px; /* the same height in Solid, Gradient and Rainbow, so the page does not jump when the paint changes */
+  min-height: 268px; /* the same height in Solid and Gradient, so the page does not jump when the paint changes */
   border-radius: max(var(--r-group), 26px);
 }
 .pk-card h3 { margin: 0; font-size: 15px; font-weight: 600; line-height: 22px; color: var(--hi); }
@@ -115,15 +115,11 @@
 .pk-selection .btn-row { gap: 8px; }
 
 /* 2. Colour. What is painted decides what is shown: Solid has only the picker rows; Gradient adds the two stops with the strip
-   between them; Rainbow has only the strip (there is nothing to pick). */
+   between them. */
 .pk-card[data-paint="solid"] .pk-stops,
-.pk-card[data-paint="rainbow"] .pk-edit,
-.pk-card[data-paint="rainbow"] .pk-col-colour .swatches,
-.pk-card[data-paint="solid"] .pk-swap,
-.pk-card[data-paint="rainbow"] .pk-stop { display: none; }
+.pk-card[data-paint="solid"] .pk-swap { display: none; }
 
 .pk-stops { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; margin-top: 14px; }
-.pk-card[data-paint="rainbow"] .pk-stops { grid-template-columns: minmax(0, 1fr); }
 
 /* The strip is the colour run the keys get, left to right. In Gradient it sits between the two stops. */
 .pk-bar {
@@ -132,7 +128,6 @@
   box-shadow: inset 0 0 0 1px rgb(var(--ink) / 0.18);
   background: linear-gradient(90deg, #7cd6ff, #ff2fa0);
 }
-.pk-card[data-paint="rainbow"] .pk-bar { height: 16px; }
 
 /* Start and End: a chip with the colour dot and its name (End has the dot on the right). The chip being edited has a ring round its dot. */
 .pk-stop {
@@ -177,10 +172,9 @@
 .pk-col-colour .swatches.small { margin-top: 13px; gap: 6px; flex-wrap: wrap; }
 .pk-col-colour .swatches.small .swatch { width: 25px; height: 25px; }
 
-/* 3. Direction (Gradient and Rainbow) and one-tap gradient presets (Solid and Gradient: tapping one in Solid switches to
-   Gradient), then the actions pinned to the bottom. Rainbow has no presets; Solid has no direction. */
-.pk-card[data-paint="solid"] .pk-opt-dir,
-.pk-card[data-paint="rainbow"] .pk-opt-presets { display: none; }
+/* 3. Direction (Gradient) and one-tap gradient presets (Solid and Gradient: tapping one in Solid switches to
+   Gradient), then the actions pinned to the bottom. Solid has no direction. */
+.pk-card[data-paint="solid"] .pk-opt-dir { display: none; }
 .pk-card[data-paint="solid"] .pk-opt-presets { margin-top: 0; }
 .pk-opt-dir { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .pk-opt-presets { margin-top: 14px; }
@@ -231,7 +225,7 @@
 .pk-bright[data-on="false"] .meter { opacity: 0.5; }
 
 /* Image paint. Colour > Image colours the keys from a picture: the Colour column holds the buttons and the Saturation slider, and a row
-   across the card holds the picture with a keyboard-shaped frame on it. Everything else of Solid / Gradient / Rainbow is hidden. */
+   across the card holds the picture with a keyboard-shaped frame on it. Everything else of Solid / Gradient is hidden. */
 .pk-img-slot, .pk-image { display: none; }
 .pk-card[data-paint="image"] .pk-stops,
 .pk-card[data-paint="image"] .pk-edit,

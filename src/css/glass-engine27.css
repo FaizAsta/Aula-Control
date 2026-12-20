@@ -21,13 +21,11 @@
 /* ---- 1. Surfaces drawn by SVG filters: the hairline and the darkened edge ---------------------------------------------- */
 html.glass.ag-ios27 {
   --ag-rim:
-    inset 0 0 0 calc(1px * var(--ag-rimk, 1)) rgb(255 255 255 / 0.07),          /* the hairline: no edge ever vanishes */
-    inset 0 0 2.5px 0.5px rgb(0 0 0 / 0.34);          /* the darkened edge */
+    inset 0 0 0 calc(1px * var(--ag-rimk, 1)) rgb(255 255 255 / 0.07);          /* the hairline: no edge ever vanishes (no dark edge any more) */
 }
 html.glass.ag-ios27[data-theme="light"] {
   --ag-rim:
-    inset 0 0 0 1px rgb(20 28 50 / 0.06),
-    inset 0 0 2.5px 0.5px rgb(20 28 50 / 0.24);
+    inset 0 0 0 1px rgb(20 28 50 / 0.06);
 }
 
 /* ---- 2. Surfaces the graphics card draws: only the hairline, the shader has painted the rest ------------------------------ */
@@ -42,7 +40,6 @@ html.glass.ag-ios27.glass-gpu[data-theme="light"] :is(.ag, .ag-panel).ag-gpu {
 html.glass.ag-ios27.glass-normal {
   --ag-rim:
     inset 0 0 0 calc(1px * var(--ag-rimk, 1)) rgb(255 255 255 / 0.08),          /* a hairline all round */
-    inset 0 0 2.5px 0.5px rgb(0 0 0 / 0.34),          /* the darkened edge */
     inset calc(1.5px * var(--ag-rimk, 1)) calc(1.5px * var(--ag-rimk, 1)) 0 calc(-0.5px * var(--ag-rimk, 1)) rgb(255 255 255 / 0.62),   /* the crisp highlight, top left */
     inset calc(-1px * var(--ag-rimk, 1)) calc(-1px * var(--ag-rimk, 1)) 0 calc(-0.25px * var(--ag-rimk, 1)) rgb(255 255 255 / 0.3),     /* the fainter one on the far side */
     inset 0 0 calc(14px * var(--ag-rimk, 1)) calc(-3px * var(--ag-rimk, 1)) rgb(255 255 255 / 0.14);      /* the soft glow behind them */
@@ -50,7 +47,6 @@ html.glass.ag-ios27.glass-normal {
 html.glass.ag-ios27.glass-normal[data-theme="light"] {
   --ag-rim:
     inset 0 0 0 1px rgb(20 28 50 / 0.06),
-    inset 0 0 2.5px 0.5px rgb(20 28 50 / 0.22),
     inset calc(1.5px * var(--ag-rimk, 1)) calc(1.5px * var(--ag-rimk, 1)) 0 calc(-0.5px * var(--ag-rimk, 1)) rgb(255 255 255 / 0.95),
     inset calc(-1px * var(--ag-rimk, 1)) calc(-1px * var(--ag-rimk, 1)) 0 calc(-0.25px * var(--ag-rimk, 1)) rgb(255 255 255 / 0.65),
     inset 0 0 calc(14px * var(--ag-rimk, 1)) calc(-3px * var(--ag-rimk, 1)) rgb(255 255 255 / 0.6);

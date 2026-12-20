@@ -86,8 +86,7 @@ async function partA(browserHasGpu) {
   assert.equal(s.blocked, false);
   assert.match(s.hint, /^Original is the glass/);
   assert.ok(s.surfaces > 5, 'the surfaces are still glass');
-  assert.notEqual(s.rim, originalRim, 'the edge is painted differently');
-  assert.ok(/rgba?\(0(,| )\s*0(,| )\s*0/.test(s.rim), 'the darkened edge is in the rim: ' + s.rim);
+  assert.ok(!/rgba?\(0(,| )\s*0(,| )\s*0/.test(s.rim), 'no black shade in the rim: ' + s.rim);
   noErrors('after picking iOS 27');
   await shot('2-ios27');
   if (browserHasGpu) {

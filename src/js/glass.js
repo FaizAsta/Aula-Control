@@ -53,17 +53,20 @@
   const DEFAULTS = { blur: 2.5, bezel: 14, amount: 60, chroma: 0 }; // px, px, px, percent: the Default look (see PRESETS)
   const LIMITS = { blur: [0, 12], bezel: [4, 28], amount: [0, 150], chroma: [0, 100] };
   // The ready-made looks in Settings > Theme > Liquid glass (the same four numbers the sliders set), in the order of the buttons. Default
-  // is the default look: it is DEFAULTS, so nothing saved means Default. All three share its edge width (14) and its strongest bend
-  // (Refraction at its top, 60); they differ only in Blur and Colour fringe. Clear: no frost at all and a colour fringe, so the picture
-  // shows through. Default: a soft frost and no colour fringe. Frosted: heavy blur and no colour fringe, so it reads like frosted
-  // glass. A look the sliders land on by hand is "custom". (A fourth look, Blur glass, was removed: Default took its place.)
+  // is the default look: it is DEFAULTS, so nothing saved means Default. All three share its edge width (14), its strongest bend
+  // (Refraction at its top, 60) and its colour fringe (0); they differ ONLY in Blur. Clear: no frost at all, so the picture shows
+  // through sharply. Default: a soft frost. Frosted: a heavy blur, so it reads like frosted glass. A look the sliders land on by hand
+  // is "custom". (A fourth look, Blur glass, was removed: Default took its place.)
   const PRESETS = {
-    clear: { blur: 0, bezel: 14, amount: 60, chroma: 35 },
+    clear: { blur: 0, bezel: 14, amount: 60, chroma: 0 },
     default: { ...DEFAULTS },
     frosted: { blur: 9, bezel: 14, amount: 60, chroma: 0 },
   };
   // The numbers of the removed Blur glass look (it was the default look): saved as they are, they are now the Default look (fromSaved).
   const OLD_BLUR = { blur: 2.5, bezel: 14, amount: 60, chroma: 30 };
+  // The numbers Clear glass had before all three looks shared one Colour fringe (it had 35): saved as they are, they are now the Clear look,
+  // so a person who had Clear lit keeps a lit button (fromSaved).
+  const OLD_CLEAR = { blur: 0, bezel: 14, amount: 60, chroma: 35 };
   // The shape of the edge (Settings > Theme > Liquid glass > Customise > Edge shape): how the bend falls off from the rim to the inside of
   // the Edge width. At depth t (0 on the rim, 1 where the bend ends) the picture is pulled by (1 - t)^power of the Refraction, so the rim
   // always gets the full pull and a bigger power only packs it closer to the rim:
@@ -126,60 +129,59 @@
   // Transparency (Settings > Theme > Liquid glass > Customise > Transparency): how see-through the glass is. It works on the TINT, the colour wash every
   // surface wears on top of the blur (the dark or white veil of a button, a card, a menu, a box):
   //   0    fully solid glass: every tint is opaque, so nothing of the picture shows through (the lit edge, the shadows and the bend of the rim stay);
-  //   50   the tint the glass always had, so it is the default and nothing changes for anybody until they move it;
+  //   50   the tint the glass always had (35 is the default now: a little more solid);
   //   100  fully clear glass: no tint at all, only the blur, the bend and the lit edge are left.
   // Like the edge shape it is not one of the four numbers (a ready-made look is only those four), so it is saved on its own (prefs.glassTransparency,
   // app.js). It reaches the page as two numbers on <html> that css/glass.css reads in every tint:
   //   --ag-tint   how much of the old tint is left: 1 from 0 to 50, then a straight line down to 0 at 100 (tintScale);
   //   --ag-solid  how far the tint is pushed on to fully opaque: 1 at 0, a straight line down to 0 at 50, and 0 after that (solidScale).
   // They are never both away from their resting values (1 and 0), which keeps each half of the slider a single straight line.
-  const DEFAULT_TRANSPARENCY = 50;
+  const NEUTRAL_TRANSPARENCY = 50; // the tint the glass always had: where the two halves of the slider meet (the maths below pivots on it, never on the default)
+  const DEFAULT_TRANSPARENCY = 35; // what the glass starts at, and what Reset goes back to (the Default look)
   const TRANSPARENCY_LIMITS = [0, 100];
   const cleanTransparency = (v) => {
     const n = (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '')) && Number.isFinite(+v) ? +v : DEFAULT_TRANSPARENCY; // a number or numeric text; [] and null would read as 0
     return Math.min(TRANSPARENCY_LIMITS[1], Math.max(TRANSPARENCY_LIMITS[0], n));
   };
-  // --ag-tint for a Transparency setting: 1 up to the default (50), then a straight line to 0 (100).
+  // --ag-tint for a Transparency setting: 1 up to the usual tint (50), then a straight line to 0 (100).
   const tintScale = (t) => {
     const c = cleanTransparency(t);
-    const half = DEFAULT_TRANSPARENCY;
+    const half = NEUTRAL_TRANSPARENCY;
     const k = c <= half ? 1 : (TRANSPARENCY_LIMITS[1] - c) / (TRANSPARENCY_LIMITS[1] - half);
     return Math.round(k * 1000) / 1000;
   };
-  // --ag-solid for a Transparency setting: 1 at 0 (fully solid), a straight line to 0 at the default (50), and 0 from there on.
+  // --ag-solid for a Transparency setting: 1 at 0 (fully solid), a straight line to 0 at the usual tint (50), and 0 from there on.
   const solidScale = (t) => {
     const c = cleanTransparency(t);
-    const half = DEFAULT_TRANSPARENCY;
+    const half = NEUTRAL_TRANSPARENCY;
     const k = c >= half ? 0 : (half - c) / half;
     return Math.round(k * 1000) / 1000;
   };
-  // Legible text on clear glass (css/glass-legible.css). How much help the words need, 0 to 1: the more of the tint is gone (Transparency above 50), or the
-  // stronger the picture shows (its Opacity above 50%, which app.js leaves on <html> as --ag-bgop), the more the picture fights the text. At the usual look it is
-  // 0, the class stays off and the stylesheet costs nothing. The glass itself is not touched.
-  const LEG_FROM_PICTURE = 0.6; // a picture at full Opacity asks for this much halo, a clear glass for up to 1
-  const legibility = (t, bgop) => {
-    const clear = 1 - tintScale(t);
-    const op = Number.isFinite(bgop) ? Math.min(1, Math.max(0, bgop)) : 0.5;
-    const pic = Math.max(0, (op - 0.5) / 0.5) * LEG_FROM_PICTURE;
-    return Math.round(Math.max(clear, pic) * 1000) / 1000;
-  };
   // Rim thickness (Settings > Theme > Liquid glass > Customise > Rim thickness): how thick the white rim of every surface is, in percent of
-  // the usual one. 100 is the look the glass always had, 0 has no white rim at all, 300 is three times as thick. It scales the reflection
+  // the usual one. 100 is the look the glass always had, 0 has no white rim at all (and is the Default look now), 300 is three times as thick. It scales the reflection
   // band of the filters and the shaders, their highlights, and the painted hairline (--ag-rimk on <html>, read by the CSS). Like the edge
   // shape and Transparency it is not one of the four numbers, so it is saved on its own (prefs.glassRim, app.js).
-  const DEFAULT_RIM = 100;
+  const NEUTRAL_RIM = 100; // the rim the glass always had (the scale of the maths, and the plain cache key)
+  const DEFAULT_RIM = 0; // what the glass starts at, and what Reset goes back to (the Default look has no white rim)
   const RIM_LIMITS = [0, 300];
   const cleanRim = (v) => {
     const n = (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '')) && Number.isFinite(+v) ? +v : DEFAULT_RIM;
     return Math.min(RIM_LIMITS[1], Math.max(RIM_LIMITS[0], n));
   };
   const TARGETS = [
-    '.tabs, .tab-ind, .seg, .btn, .pill-btn', // controls
+    '.tabs, .tab-ind, .seg, .btn, .pill-btn, .icon-btn', // controls (.icon-btn: the Edit layout pencil, the update badge)
     '.select, .text-in, .color-pick, .win-btn, .day, .ka-chip, .ka-key', // dropdowns, inputs, window buttons, small buttons
     '.chip, .sb-chip, .stage-view, .exp-badge, .bat-bar', // pills, status chips, the battery bar
     '.effect, .hm-dev, .sp-card, .lp-card, .toast, .sup-pop, .sel-pop, .upd-card', // cards, device tiles, the UI choice, messages, the Support menu, the dropdown menu, dialogs
   ].join(', ');
   const PANELS = '.group, .help-body, .stage, .applybar, .mx-exp, .eff-top'; // boxes that hold other glass controls (see the note above); the Unsaved changes bar holds Revert and Apply; the F75 Max / HE experimental note holds the Experimental pill; the Effect heading card (.eff-top) holds the chips
+  // SMALL glass: the little things (buttons, pills, chips, dropdowns, the tab bar and its highlight, the window buttons, the switchers, the scroll thumb,
+  // the battery tube) wear only the hairline of the Rim thickness setting (css/glass-small.css): no black shade any more, on top of whatever draws their glass. They are drawn the way every other surface is (the graphics card, the SVG filters, or
+  // the light glass), so they keep the real refraction; .ag-sm only marks them for the rim. The big surfaces (the boxes in PANELS, the cards and tiles,
+  // the menus, messages and dialogs) do not get it. A surface counts as small when it matches SMALL and its shorter side is at most SMALL_MAX px.
+  const SMALL = '.tabs, .tab-ind, .seg, .btn, .pill-btn, .icon-btn, .select, .text-in, .color-pick, .win-btn, .day, .ka-chip, .ka-key, .chip, .sb-chip, .stage-view, .exp-badge, .bat-bar, .ag-scroll-thumb';
+  const SMALL_MAX = 64; // px, the shorter side
+  const isSmall = (el, w, h) => !el.matches(PANELS) && el.matches(SMALL) && (!w || !h || Math.min(w, h) <= SMALL_MAX); // no size yet (hidden): the selector decides
   // A box is big next to its rim, so the same numbers that look right on a pill read as a thin outline on it. Panels get a
   // wider, stronger bending rim and a little more frost (they carry paragraphs of text) on top of the person's settings.
   const PANEL = { bezel: 1.6, amount: 0.6, blur: 2 };
@@ -252,10 +254,13 @@
   }
 
   // The numbers read from the saved settings. Exactly the old Blur glass numbers (the old default, which most people have saved) become the
-  // Default look, so a person who never chose anything else keeps a lit button; any other saved numbers are kept as they are.
+  // Default look, and exactly the old Clear glass numbers become the Clear look, so a person who never chose anything else keeps a lit
+  // button; any other saved numbers are kept as they are.
   function fromSaved(p) {
     const c = clean(p);
-    return Object.keys(OLD_BLUR).every((k) => c[k] === OLD_BLUR[k]) ? clean(null) : c;
+    if (Object.keys(OLD_BLUR).every((k) => c[k] === OLD_BLUR[k])) return clean(null);
+    if (Object.keys(OLD_CLEAR).every((k) => c[k] === OLD_CLEAR[k])) return clean(PRESETS.clear);
+    return c;
   }
 
   // Which ready-made look the numbers are: 'clear', 'default' or 'frosted', or 'custom' when they match none of them.
@@ -351,15 +356,6 @@
       root.style.removeProperty('--ag-solid');
       root.style.removeProperty('--ag-rimk');
     }
-    syncLegible();
-  }
-  function syncLegible() {
-    if (!root.style || !root.classList) return;
-    const raw = typeof root.style.getPropertyValue === 'function' ? parseFloat(root.style.getPropertyValue('--ag-bgop')) : NaN;
-    const v = on ? legibility(transparency, raw) : 0;
-    if (v > 0) root.style.setProperty('--ag-leg', String(v));
-    else if (typeof root.style.removeProperty === 'function') root.style.removeProperty('--ag-leg');
-    root.classList.toggle('ag-legible', v > 0);
   }
 
   // ---- Light glass (Realistic with Refraction 0): one blur for every surface. It is a variable on <html> that every glass rule reads as its backdrop filter (the
@@ -375,9 +371,10 @@
     if (root.style) root.style.removeProperty('--ag-filter');
   }
   // A surface of light glass needs only its class (the page does the rest); a bending surface also gets a filter, in paint() below.
-  function markNormal(el) {
+  function markNormal(el, small = isSmall(el)) {
     const panel = el.matches(PANELS);
     el.classList.add(panel ? 'ag-panel' : 'ag');
+    el.classList.toggle('ag-sm', small); // small glass: the hairline rim of css/glass-small.css
     // Realistic's boxes carry a little more frost than its controls (panelFrost), and keep it without the bending. A control has the
     // one blur of <html>, so nothing is set on it (and an old one is removed).
     if (el.style) {
@@ -631,7 +628,7 @@
     const { amount, ca } = rim(w, h, panel, slider);
     const kind = slider ? 'slider' : panel ? 'panel' : lens; // which reflection the filter ends with (see lensRim)
     const g2 = g2Of(w, h, radius); // the corner (js/g2.js): the same one the surface's element wears
-    const key = `${w}x${h}r${Math.round(r)}b${bezel}|${blur}|${amount}|${ca}|${lens ? 'L' : ''}${slider ? 'S' : ''}${panel ? 'P' : ''}${shape === DEFAULT_SHAPE ? '' : '~' + shape}${g2Key(g2)}${rimPct === DEFAULT_RIM ? '' : '!' + rimPct}|${dpr()}`; // the default shape and corner keep the old key
+    const key = `${w}x${h}r${Math.round(r)}b${bezel}|${blur}|${amount}|${ca}|${lens ? 'L' : ''}${slider ? 'S' : ''}${panel ? 'P' : ''}${shape === DEFAULT_SHAPE ? '' : '~' + shape}${g2Key(g2)}${rimPct === NEUTRAL_RIM ? '' : '!' + rimPct}|${dpr()}`; // the default shape and corner keep the old key
     return { r, bezel, blur, amount, ca, kind, shape, g2, key };
   }
   // The filter for a description, built if it does not exist yet (it starts with nobody using it).
@@ -923,10 +920,10 @@
       // Light glass (Realistic with no bending): no filter to build, a surface only has to be marked (and given its G2 corner, which needs its
       // size: all measured first, then written).
       const marks = [];
-      for (const el of dirty) if (el.isConnected) marks.push([el, G2 ? el.offsetWidth : 0, G2 ? el.offsetHeight : 0, G2 ? cornerOf(el) : 0]);
+      for (const el of dirty) if (el.isConnected) marks.push([el, el.offsetWidth, el.offsetHeight, G2 ? cornerOf(el) : 0]);
       for (const [el, w, h, radius] of marks) {
-        markNormal(el);
-        if (w && h) tagCorner(el, g2Of(w, h, radius));
+        markNormal(el, isSmall(el, w, h));
+        if (G2 && w && h) tagCorner(el, g2Of(w, h, radius));
       }
       dirty.clear();
       return;
@@ -974,6 +971,8 @@
   }
   function paint(el, w, h, radius) {
     tagCorner(el, g2Of(w, h, radius)); // the element's own corner, so its tint and outline are the shape the glass is
+    const small = isSmall(el, w, h);
+    if (el.classList.contains('ag-sm') !== small) el.classList.toggle('ag-sm', small); // the rim of small glass (css/glass-small.css); it changes nothing about how the glass is drawn
     if (gpuTakes(el)) return paintGpu(el, w, h, radius);
     if (el.classList.contains('ag-gpu')) el.classList.remove('ag-gpu'); // it was the GPU's and is not any more (a menu that opened inside it)
     const panel = el.matches(PANELS);
@@ -1068,7 +1067,7 @@
       ro.unobserve(el);
       clearTimeout(settle.get(el));
       el._agKey = null;
-      el.classList.remove('ag', 'ag-panel');
+      el.classList.remove('ag', 'ag-panel', 'ag-sm');
       el.style.removeProperty('--ag-filter');
       el.style.removeProperty('corner-shape');
       el._agG2 = undefined;
@@ -1162,7 +1161,7 @@
     RIM_LIMITS,
     cleanRim,
     rimThickness: () => rimPct,
-    // How thick the white rim is (0 to 300, 100 as it always was). Anything else is the default.
+    // How thick the white rim is (0 to 300, 100 is the rim the glass used to have; 0 is the default). Anything else is the default.
     setRim(next) {
       next = cleanRim(next);
       if (next === rimPct) return;
@@ -1175,8 +1174,6 @@
     cleanTransparency,
     solidScale,
     tintScale,
-    legibility,
-    syncLegible,
     transparency: () => transparency,
     isLight,
     rim,
@@ -1226,7 +1223,7 @@
       }
       return ios27Now() ? 'ios27' : 'original';
     },
-    // How see-through the tint is (0 to 100, 50 as it always was). Anything else is the default. Plain CSS: nothing is repainted.
+    // How see-through the tint is (0 to 100, 50 is the tint the glass used to have; 35 is the default). Anything else is the default. Plain CSS: nothing is repainted.
     setTransparency(next) {
       next = cleanTransparency(next);
       if (next === transparency) return;

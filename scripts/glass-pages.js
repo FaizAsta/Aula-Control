@@ -39,7 +39,7 @@ const SCENES = {
   },
   async max() {
     const p = await mk('max'); await enter(p, /Max/i); await wait(800); await snap(p, 'page-15-max');
-    await tab(p, 'perkey'); await p.click('#mxRainbow'); await wait(700); await snap(p, 'page-16-max-perkey');
+    await tab(p, 'perkey'); await p.click('#mxPaintWith [data-paint="gradient"]'); await p.click('#mxFillAll'); await wait(700); await snap(p, 'page-16-max-perkey');
     check(p, 'max', /arcTo/); await p.ctx.close();
   },
   async update() {

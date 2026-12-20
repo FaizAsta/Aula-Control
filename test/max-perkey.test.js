@@ -1,5 +1,5 @@
 'use strict';
-// The F75 Max's Per-key page (max-ui.js) is the F75 screen's own card: Select / Brush, Solid / Gradient / Rainbow, a direction
+// The F75 Max's Per-key page (max-ui.js) is the F75 screen's own card: Select / Brush, Solid / Gradient / Image, a direction
 // and gradient presets. The session half of it, paintWith (one colour per key, saved and announced once), is checked here too.
 const test = require('node:test');
 const assert = require('node:assert');

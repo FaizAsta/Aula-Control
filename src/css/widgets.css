@@ -1,0 +1,209 @@
+/* Edit layout (js/widgets.js). The cards of a page sit on a 12-column grid. Each card has a width in columns and, once it was
+   pulled taller, a minimum height; js/widgets.js measures every card and gives it the grid rows it needs, so the cards pack
+   together like widgets on a home screen. Everything about editing (the ring, the handles, the lift) is only there while the pencil
+   in the header is on. */
+
+/* ------------------------------------------------------------------ the grid */
+
+.split.wgrid {
+  position: relative;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-auto-rows: 8px; /* one row; the card height is counted in these (js/widgets.js UNIT) */
+  grid-auto-flow: row dense;
+  gap: 0 22px; /* the space under a card is its own margin, so a card can span exactly the rows it needs */
+  align-items: start;
+}
+.wgrid > .wg {
+  position: relative;
+  min-width: 0;
+  margin-bottom: 14px;
+  grid-column: span 6; /* until js/widgets.js has placed it */
+}
+.wgrid > .block.wg { border-radius: var(--r-group); }
+.wgrid > .block.wg > .eff-top { margin-bottom: 0; } /* the space under a card is the card's own margin now */
+
+/* A card with nothing to show (every control in it is hidden for this effect) is not drawn at all. */
+.wgrid > .group.wg:not(:has(> .field:not([hidden]))) { display: none; }
+
+/* A card the person removed (js/widgets.js, the "-" button in edit mode) is not drawn either. It stays in the page, so the code that fills it
+   keeps working, and the "Removed cards" tray puts it back. !important: no theme may bring it back by giving the card a display of its own. */
+.wgrid > .wg[data-wgone] { display: none !important; }
+
+/* --------------------------------------------------------- the keyboard picture */
+
+/* The picture above the cards (.stage) is not in the grid, but it can be pulled like a card: narrower (centred, in the same 12 columns,
+   js/widgets.js sets --st-c) and taller or shorter. Its automatic height is the one in app.css. */
+.stage[data-wsized] {
+  width: calc((100% - var(--wg-col-gap, 22px) * 11) / 12 * var(--st-c, 12) + var(--wg-col-gap, 22px) * (var(--st-c, 12) - 1));
+  margin-inline: auto;
+}
+.stage[data-hsized] { max-height: 64vh; } /* a window that got smaller never lets the picture push the cards out of sight */
+
+/* ------------------------------------------------------------- header buttons */
+
+.wg-edit[hidden], .wg-bar[hidden], .wg-hint[hidden] { display: none; }
+.wg-edit { flex: none; }
+.wg-bar { display: inline-flex; align-items: center; gap: 6px; margin-left: 4px; }
+.wg-bar .pill-btn { -webkit-app-region: no-drag; }
+.wg-done { background: rgb(var(--glow) / 0.2); color: rgb(var(--glow-ink)); font-weight: 600; }
+.wg-done:hover { background: rgb(var(--glow) / 0.3); }
+.wg-done .ico { width: 15px; height: 15px; stroke-width: 2.2; }
+
+.wg-hint { margin: 0 2px 14px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+
+/* ------------------------------------------------------- the tray of removed cards */
+
+/* Above the cards while editing, only when a card is removed: one button per card, pressing it puts the card back. */
+.wg-tray[hidden] { display: none; }
+.wg-tray {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border-radius: var(--r-group);
+  border: 1.5px dashed rgb(var(--glow-ink) / 0.4);
+  background: rgb(var(--glow) / 0.07);
+}
+.wg-tray-title { color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.wg-tray-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.wg-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 13px 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(var(--glow) / 0.2);
+  box-shadow: inset 0 0 0 1px rgb(var(--glow-ink) / 0.4);
+  color: var(--text); /* the normal text colour: the accent colour of the effect can be too close to the glass behind it to read */
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition: background 0.15s, transform 0.18s var(--ease);
+}
+.wg-chip svg { flex: none; width: 15px; height: 15px; fill: none; stroke: rgb(var(--glow-ink)); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.wg-chip:hover { background: rgb(var(--glow) / 0.32); }
+.wg-chip:active { transform: scale(0.96); }
+.wg-chip:focus-visible { outline: 2px solid rgb(var(--glow-ink)); outline-offset: 2px; }
+
+/* ------------------------------------------------------------------ edit mode */
+
+.wgrid.is-editing > .wg {
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  transition: scale 0.2s var(--ease), box-shadow 0.25s;
+}
+.wgrid.is-editing > .wg:focus-visible { outline: none; }
+.wgrid.is-editing > .wg:focus-visible > .wg-ring { box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--text) 80%, transparent); }
+
+/* The outline of a card while editing is a plain neutral colour (the text colour, so light on dark and dark on light, never the effect's
+   accent), 3px thick, like the tiles on a phone's quick panel in edit mode. It follows the card's rounded corners (the ring inherits them).
+   Resting is soft; keyboard focus is the strongest; a card being moved or pulled is in between. */
+
+/* The keyboard picture while editing: it cannot be moved, only pulled (its handles are the same as a card's). */
+.stage.wg-stage {
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+.stage.wg-stage:focus-visible { outline: none; }
+.stage.wg-stage:focus-visible > .wg-ring { box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--text) 80%, transparent); }
+
+/* The outline and the handles are real elements, not ::before/::after: the glass panels use those for their own layer. */
+.wg-ring {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--text) 30%, transparent); /* inside the card: the scroll area clips anything drawn outside its edge */
+  transition: box-shadow 0.25s var(--ease);
+}
+.wg-lift { z-index: 30 !important; cursor: grabbing !important; scale: 1.025; }
+.wg-lift > .wg-ring { box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--text) 70%, transparent), 0 30px 54px -16px rgb(0 0 0 / 0.55); }
+.wg-resizing > .wg-ring { box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--text) 70%, transparent); }
+.wg-resizing { z-index: 20; }
+
+/* The resize handle, as on the volume tile of a phone's quick panel: one line on the bottom-right corner that follows the card's rounded
+   corner (js/widgets.js draws it, concentric with the card's radius). The button is a roomy invisible square in the corner; the line is the
+   svg inside it. Pull it sideways for the width and up or down for the height. */
+.wg-grip {
+  position: absolute;
+  z-index: 6;
+  right: 0;
+  bottom: 0;
+  display: block;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  cursor: nwse-resize;
+  touch-action: none;
+}
+.wg-grip svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.92;
+  filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.4)) drop-shadow(0 2px 5px rgb(0 0 0 / 0.35));
+  transform-origin: 100% 100%; /* grows towards the middle of the card, never over its rim */
+  transition: transform 0.18s var(--ease), opacity 0.18s;
+  pointer-events: none;
+}
+.wg-grip:hover svg, .wg-grip:focus-visible svg, .wg-resizing > .wg-grip svg { opacity: 1; transform: scale(1.14); }
+.wg-grip:focus-visible { outline: none; }
+.wg-grip:focus-visible svg { stroke: rgb(var(--glow-ink)); }
+
+/* The round "-" in a card's top-left corner, like the edit mode of a phone's quick panel: a white circle with a red minus (removes the card;
+   the tray above the grid puts it back). It sits on the corner, a little above the card's top edge, so it hardly touches the card's own
+   heading; left: 0 because the scroll area clips anything further left. Drawn over the ring and the handles. */
+.wg-remove {
+  position: absolute;
+  z-index: 7;
+  top: -7px;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  appearance: none;
+  background: rgb(255 255 255 / 0.94);
+  color: #e5534b;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.12), 0 2px 7px rgb(0 0 0 / 0.38);
+  cursor: pointer;
+  touch-action: none;
+  transition: background 0.15s, transform 0.18s var(--ease);
+}
+.wg-remove svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 3.2; stroke-linecap: round; pointer-events: none; }
+.wg-remove:hover, .wg-remove:focus-visible { background: #fff; transform: scale(1.1); }
+.wg-remove:active { transform: scale(0.92); }
+.wg-remove:focus-visible { outline: 2px solid rgb(var(--glow-ink)); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wgrid.is-editing > .wg, .wg-ring, .wg-grip svg, .wg-remove, .wg-chip { transition: none; }
+}
+
+/* One column in a narrow window: every card is full width, so the corner handle changes the height only (js/widgets.js); cards can still be moved. */
+@media (max-width: 880px) {
+  .stage[data-wsized] { width: auto; }
+  .split.wgrid { grid-template-columns: minmax(0, 1fr); }
+  .wgrid > .wg { grid-column: 1 / -1 !important; }
+}

@@ -30,7 +30,7 @@
   const LIMIT_BLUR = 18; // px: the widest frost any surface gets, so a wide Blur setting plus the diffusion cannot make a texture the card chokes on
 
   // How much of the iOS 27 look there is. dark: how much the edge ring takes off the glass underneath (dark theme, light theme); hi: the highlights.
-  const LOOK = { dark: 0.3, darkLight: 0.22, hi: 1 };
+  const LOOK = { dark: 0, darkLight: 0, hi: 1 }; // dark / darkLight: the darkened edge, off (no black shade on any glass surface)
 
   // ---------------------------------------------------------------------------------------------------- the lens (also in GLSL below)
   const IOR = 1.5; // glass

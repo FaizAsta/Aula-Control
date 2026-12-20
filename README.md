@@ -76,7 +76,7 @@ Battery, lighting effects, per-key RGB and a live preview.
 - Looks best with a background picture (Settings > Theme).
 - On an older computer, set **Refraction** to 0 under **Customise** for much lighter glass. Switch back to **Classic** there any time.
 - **Edge shape** under **Customise**: **Circle** (soft, round bend, the default) or **Squircle** (flat middle, bend packed against the edge).
-- **Transparency** under **Customise**: how see-through the glass is. 50% is the usual look, 100% is fully clear glass (no tint at all), 0% is fully solid glass (nothing shows through).
+- **Transparency** under **Customise**: how see-through the glass is. 35% is the Default look, 100% is fully clear glass (no tint at all), 0% is fully solid glass (nothing shows through).
 
 ## Picture and video backgrounds
 
@@ -85,6 +85,12 @@ Battery, lighting effects, per-key RGB and a live preview.
 ## Music rhythm
 
 - **Lighting > Custom > Music rhythm** makes the keys follow the sound the computer is playing.
+
+## GIF lighting
+
+- **Lighting > Custom > GIF lighting** plays an animated GIF on the keys, like a tiny screen made of key lights. Press the **+** tile (or drop a GIF on the card) to add one. Added GIFs stay in the list, so one press brings one back; the **×** on a GIF takes it off the list.
+- **Look** is how the GIF sits on the keyboard: **Fill the board** (crops the edges), **Whole picture** (dark bars where it does not reach) or **Stretch to the board**. **Speed** plays it from a quarter to four times as fast.
+- GIFs can be up to 100 MB each, and the list keeps 24. Only one of Music rhythm, Screen sync and GIF lighting runs at a time.
 
 ## Per-key: paint from a picture
 
@@ -146,6 +152,7 @@ No keyboard? Try the demo: click the Aula logo, choose **Demo keyboards**, then 
 | Lighting effects (15; 20 on the F75 Max, 19 on the F75 HE) | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Per-key RGB | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Music rhythm (USB-C cable; the 2.4G dongle too, except on the F75 Max) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| GIF lighting (USB-C cable; the 2.4G dongle too, except on the F75 Max) | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Live preview of your model | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Battery level | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Key assignment (experimental) | ✅ | ✅ | ✅ | ✅ | ✅ |
