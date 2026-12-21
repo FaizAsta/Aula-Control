@@ -259,7 +259,8 @@ jobs:
           done
           [ -n "$ZIP" ] || { echo "No zip: building main as it is."; exit 0; }
           echo "Checking $ZIP"
-          unzip -q "$ZIP" -d _zip
+          # Git Bash on the Windows runner has no unzip; 7-Zip is preinstalled there.
+          7z x -y -bso0 -bsp0 "-o_zip" "$ZIP"
           PKG=$(find _zip -maxdepth 2 -name package.json | head -n 1)
           [ -n "$PKG" ] || { echo "There is no package.json in $ZIP."; exit 1; }
           rm -rf rust
