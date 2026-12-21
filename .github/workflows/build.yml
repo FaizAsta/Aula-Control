@@ -24,6 +24,9 @@ name: Build and release
 #      already exists keeps the text on its page when you type nothing; typing a text replaces it),
 #   5. moves the zip to the dev branch (it is removed from main).
 #
+# Check only: builds just the Rust app (from the newest zip, without committing it) and publishes nothing.
+# The Rust app has its own job; if it fails, the normal release is still published.
+#
 # With no zip in main's top folder it builds main as it is (with the version you typed).
 
 on:
@@ -46,6 +49,10 @@ on:
         required: false
         type: string
         default: ''
+      check_only:
+        description: 'Check only: build the Rust app, publish nothing'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -56,6 +63,7 @@ concurrency:
 
 jobs:
   extract:
+    if: ${{ !inputs.check_only }}
     runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.version.outputs.sha }}
@@ -229,8 +237,61 @@ jobs:
             linux/99-aula-control.rules
           if-no-files-found: error
 
+  rust:
+    needs: extract
+    if: ${{ !cancelled() && (inputs.check_only || needs.extract.result == 'success') }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.check_only && 'main' || needs.extract.outputs.sha }}
+          fetch-depth: 0
+      - name: Check only - unpack the newest zip (nothing is committed)
+        if: ${{ inputs.check_only }}
+        shell: bash
+        run: |
+          ZIP=""
+          BEST=-1
+          for f in *.zip; do
+            [ -e "$f" ] || continue
+            T=$(git log -1 --format=%ct -- "$f")
+            if [ "${T:-0}" -gt "$BEST" ]; then BEST=${T:-0}; ZIP="$f"; fi
+          done
+          [ -n "$ZIP" ] || { echo "No zip: building main as it is."; exit 0; }
+          echo "Checking $ZIP"
+          unzip -q "$ZIP" -d _zip
+          PKG=$(find _zip -maxdepth 2 -name package.json | head -n 1)
+          [ -n "$PKG" ] || { echo "There is no package.json in $ZIP."; exit 1; }
+          rm -rf rust
+          cp -r "$(dirname "$PKG")/rust" rust
+          cp -r "$(dirname "$PKG")/src" .
+      - name: Build the Rust app
+        shell: bash
+        working-directory: rust
+        env:
+          AULA_VERSION: ${{ needs.extract.outputs.version || inputs.version }}
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup component add rustfmt clippy
+          cargo fmt --all -- --check || echo "::warning::cargo fmt would change some files."
+          cargo clippy --workspace --all-targets
+          cargo test --workspace
+          cargo build --release
+          mkdir -p ../rust-out
+          cp target/release/aula-control-rust.exe ../rust-out/Aula-Control-Rust-Portable.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust
+          path: rust-out/Aula-Control-Rust-Portable.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-lock
+          path: rust/Cargo.lock
+
   release:
-    needs: [extract, windows, linux]
+    needs: [extract, windows, linux, rust]
     # Runs when Windows built, even if Linux failed, so a Linux problem never stops the Windows update.
     if: ${{ !cancelled() && needs.windows.result == 'success' }}
     runs-on: ubuntu-latest
@@ -269,7 +330,8 @@ jobs:
             if [ "$HAVE_TEXT" = true ]; then printf '\n%s\n' "${DESCRIPTION//\\n/$'\n'}"; fi
           } > "$RUNNER_TEMP/release-body.md"
           echo "--- release text ---"; cat "$RUNNER_TEMP/release-body.md"; echo "--------------------"
-          FILES=$(find artifacts -type f)
+          # The Rust file goes up last and on its own, with a beta label. Cargo.lock is not released.
+          FILES=$(find artifacts -type f ! -path 'artifacts/rust*')
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" $FILES --clobber
             # A text typed now replaces the one on the release page. With nothing typed, a text that is already on the release
@@ -282,10 +344,15 @@ jobs:
           else
             gh release create "$TAG" $FILES --title "Aula Control $VERSION" --notes-file "$RUNNER_TEMP/release-body.md" --target "$SHA" $CREATE_FLAGS
           fi
+          RUST=artifacts/rust/Aula-Control-Rust-Portable.exe
+          if [ -f "$RUST" ]; then
+            gh release upload "$TAG" "$RUST#Aula Control Rust (beta)" --clobber || echo "::warning::The Rust file was not uploaded."
+          fi
 
   archive:
-    needs: [extract, release]
-    if: ${{ needs.release.result == 'success' && needs.extract.outputs.zip != '' }}
+    needs: [extract, linux, release]
+    # A failed Rust build must not keep the zip on main.
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.linux.result == 'success' && needs.extract.outputs.zip != '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
