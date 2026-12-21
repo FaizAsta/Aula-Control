@@ -73,3 +73,14 @@ test('Settings: four pages, Keyboard first and Debugging last, each with its own
   for (const id of ['id="devAllLogs"', 'id="devList"', 'id="ifaces"', '<h2>Connection help</h2>']) within(id, dbg, foot);
   for (const id of ['id="devLog"', 'id="devReport"', 'id="capCopy"']) assert.ok(!html.includes(id), `${id} is replaced by the one Save all logs button`);
 });
+
+test('battery charts are drawn at their real width, so a maximized or full screen window does not blow them up', () => {
+  // They used to be drawn on a fixed 600 unit canvas that the page stretched to the box: in a wide window the text, the "now"
+  // bubble, the lines and the height all grew with it. Now one SVG unit is one pixel, and a resize watcher redraws them.
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'app.js'), 'utf8');
+  assert.doesNotMatch(src, /const W_ = 600\b/, 'no chart is drawn on a fixed 600 wide canvas');
+  const widths = src.match(/const W_ = chartWidth\(box\), H_ = (\d+);/g) || [];
+  assert.equal(widths.length, 2, 'both the day chart and the since-last-charge chart take the width of their box');
+  assert.match(src, /new ResizeObserver\([\s\S]{0,400}renderChart\(\)[\s\S]{0,200}\.observe\(\$\('#days'\)\)/, 'a resize watcher redraws the charts');
+  assert.match(src, /const bw = Math\.min\(slot \* 0\.52, \d+\)/, 'the bars stay slim in a very wide chart');
+});

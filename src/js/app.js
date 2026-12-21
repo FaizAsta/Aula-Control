@@ -1456,6 +1456,11 @@
     return n;
   };
 
+  // The battery charts are drawn one SVG unit to one screen pixel, at the real width of their box. They used to be drawn on a fixed
+  // 600 unit canvas that the page stretched to fit, so a maximized or full screen window (a box two or three times wider) blew up
+  // the text, the "now" bubble, the lines and the height of the chart with it. Now only the room between the bars changes.
+  const chartWidth = (box) => Math.max(260, Math.round(box.clientWidth) || 600); // 600 while the page is hidden; it redraws when shown
+
   // The history the charts draw. The demo keyboard has none, so it gets a made-up week (never saved) to show the layout.
   function histData() {
     const src = bat();
@@ -1538,11 +1543,11 @@
     const hi = Math.max(...pts.map((q) => q.p));
     $('#histSummary').textContent = `${plural(pts.length, 'reading')}, low ${lo}%, high ${hi}%`;
 
-    const W_ = 600, H_ = 200;
+    const W_ = chartWidth(box), H_ = 200;
     const m = { l: 6, r: 44, t: 38, b: 26 };
     const pw = W_ - m.l - m.r;
     const slot = pw / 24;
-    const bw = slot * 0.52;
+    const bw = Math.min(slot * 0.52, 24); // slim bars, even when the window is very wide
     const y = (v) => m.t + (1 - v / 100) * (H_ - m.t - m.b);
     const s = svg('svg', { viewBox: `0 0 ${W_} ${H_}`, role: 'img', 'aria-label': `Battery level by hour on ${$('#dayTitle').textContent}, from ${hi}% at most to ${lo}% at least.` });
     for (const [h0, h1] of [[0, 6], [18, 24]]) s.append(svg('rect', { class: 'night', x: m.l + h0 * slot, y: m.t, width: (h1 - h0) * slot, height: y(0) - m.t }));
@@ -1596,7 +1601,7 @@
     const change = chg ? Math.max(0, p - pts[0].p) : Math.max(0, pts[0].p - p);
     $('#sinceSummary').textContent = chg ? `+${change}% so far` : `${change}% used`;
 
-    const W_ = 600, H_ = 150;
+    const W_ = chartWidth(box), H_ = 150;
     const m = { l: 6, r: 44, t: 10, b: 26 };
     const rate = p === null ? null : chg ? B.chargeRate(hist, now) : B.drainRate(hist, now);
     const rem = rate && p > 0 && p < 100 ? (chg ? (100 - p) / rate : p / rate) : 0; // minutes to full / to empty
@@ -3002,6 +3007,23 @@
 
     // battery
     $('#batRefresh').addEventListener('click', readBatteryNow);
+    // The charts are drawn at the width of their box (see chartWidth), so draw them again when it changes: the window was resized,
+    // maximized or put in full screen, or the Battery page was just opened. The day buttons are watched rather than the charts: they
+    // are exactly as wide and their height is fixed, so a redraw cannot set the watcher off again.
+    if (typeof ResizeObserver === 'function') {
+      let lastW = 0;
+      new ResizeObserver(() => {
+        const w = Math.round($('#chart').clientWidth);
+        if (!w || w === lastW) return;
+        lastW = w;
+        chartSig = '';
+        try {
+          renderChart();
+        } catch (_) {
+          /* the battery page is not ready yet */
+        }
+      }).observe($('#days'));
+    }
     $('#histClear').addEventListener('click', () => {
       bat().clearHistory();
       chartSig = '';

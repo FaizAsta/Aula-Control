@@ -554,6 +554,12 @@
                     </div>
                   </div>
                 </div>
+                <!-- Opens the "Which UI do you want to use?" screen again (the one shown once after Start on a first install), with both looks and their
+                     options on a live picture. Back, Escape and Continue return to the app. js/home.js wires it and hides the row when there is no Liquid glass to choose. -->
+                <div class="srow" id="styleAgainRow">
+                  <div class="srow-text"><b>Customisation screen</b><p class="hint">Opens the screen you saw when you first installed the app: pick Classic or Liquid glass and try each one's options on a live preview.</p></div>
+                  <div class="srow-ctl"><button class="btn small" id="styleAgain" type="button">Open</button></div>
+                </div>
                 <!-- Classic only (hidden with Liquid glass, which has its own Blur slider below): the frosted blur behind the tabs, cards, tiles and floating bars. -->
                 <div class="srow" id="blurRow">
                   <div class="srow-text"><b>Blur</b><p class="hint">Frosted blur behind the tabs, cards, tiles and pop-ups. Turn it off for a flatter look that is lighter on the computer.</p></div>
@@ -842,25 +848,42 @@
     </section>
 
     <!-- Shown once, after Start, to everybody who has not chosen a UI yet (a first install, or an update from a build without
-         this question). See js/stylepick.js for who is asked and js/home.js for the screen. The two pictures are made by
-         `npm run screenshots -- ui-previews` (scripts/screenshots.js) from the real app, so re-make them when the UI changes. The
-         selected card also shows a LIVE picture (this same page inside an iframe, js/stylepick-ui.js) with that style's options under it;
-         the pictures stay underneath it until the live one is ready, and for the card that is not selected. -->
+         this question), and again whenever Settings, Theme, Customisation screen is pressed. See js/stylepick.js for who is asked and js/home.js for the screen. The two pictures are made by
+         `npm run screenshots -- ui-previews` (scripts/screenshots.js) from the real app, so re-make them when the UI changes. The screen has ONE
+         big picture on top: a LIVE copy of the app (this same page inside an iframe, js/stylepick-ui.js) in the selected UI, the two buttons that
+         choose the UI under it, and that UI's settings below. The screenshots stay underneath the live picture until it is ready. -->
     <section class="scr scr-style" id="spScreen" aria-labelledby="spTitle">
       <h2 class="sp-title" id="spTitle">Which UI do you want to use?</h2>
       <p class="sp-sub">Pick the look you like. You can change it any time in Settings, Theme, UI.</p>
-      <div class="sp-cards" id="spCards" role="radiogroup" aria-labelledby="spTitle">
-        <div class="sp-col">
-        <button class="sp-card" type="button" role="radio" aria-checked="true" tabindex="0" data-style-choice="classic" aria-describedby="spClassicText" data-lock>
-          <span class="sp-shot"><img src="img/ui/classic.webp" alt="The Lighting tab in the Classic UI" width="720" height="480" draggable="false"></span>
-          <span class="sp-meta">
-            <span class="sp-name"><b>Classic</b><span class="tag good">Default</span></span>
-            <span class="sp-text" id="spClassicText">The original look. Solid cards and soft shadows. Light on the computer and steady everywhere.</span>
-          </span>
-          <svg class="sp-tick" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7.6 12.4l3 3 5.8-6.2"/></svg>
-        </button>
-          <!-- What goes with the selected card (js/stylepick-ui.js). The picture on the card follows these; they are saved when Continue is pressed. -->
-          <div class="sp-opts" id="spOptsClassic" data-opts="classic" role="group" aria-label="Classic options" hidden>
+      <div class="sp-main">
+        <!-- ONE big picture, top centre. It shows the selected UI: the live copy of the app (js/stylepick-ui.js) over the two screenshots,
+             of which only the selected style's is visible until the live one says it is ready. -->
+        <div class="sp-shot" id="spShot">
+          <img class="sp-pic on" data-pic="classic" src="img/ui/classic.webp" alt="The Lighting tab in the Classic UI" width="720" height="480" draggable="false">
+          <img class="sp-pic" data-pic="glass" src="img/ui/glass.webp" alt="The Lighting tab in the Liquid glass UI" width="720" height="480" draggable="false">
+        </div>
+        <!-- The two buttons under the picture choose which UI it shows (a radio group). -->
+        <div class="sp-cards" id="spCards" role="radiogroup" aria-labelledby="spTitle">
+          <button class="sp-card" type="button" role="radio" aria-checked="true" tabindex="0" data-style-choice="classic" aria-describedby="spClassicText" data-lock>
+            <span class="sp-meta">
+              <span class="sp-name"><b>Classic</b><span class="tag good">Default</span></span>
+              <span class="sp-text" id="spClassicText">The original look. Solid cards and soft shadows. Light on the computer and steady everywhere.</span>
+            </span>
+            <svg class="sp-tick" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7.6 12.4l3 3 5.8-6.2"/></svg>
+          </button>
+          <button class="sp-card" type="button" role="radio" aria-checked="false" tabindex="-1" data-style-choice="glass" aria-describedby="spGlassText" data-lock>
+            <span class="sp-meta">
+              <span class="sp-name"><b>Liquid glass</b></span>
+              <span class="sp-text" id="spGlassText">Controls are see-through glass that blurs the picture behind them, like iOS.</span>
+            </span>
+            <svg class="sp-tick" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7.6 12.4l3 3 5.8-6.2"/></svg>
+          </button>
+        </div>
+        <!-- The settings of the selected UI, under the buttons (js/stylepick-ui.js). Both panels sit in the same place, so the page does not
+             jump when the choice changes; the one that is not selected is "off" (invisible and inert). The picture follows these; they are
+             saved when Continue is pressed. -->
+        <div class="sp-optstack">
+          <div class="sp-opts" id="spOptsClassic" data-opts="classic" role="group" aria-label="Classic options">
             <div class="sp-opt">
               <span class="sp-opt-text"><b>Blur</b><span>Frosted blur behind the cards and pop-ups.</span></span>
               <button class="switch" id="spBlur" role="switch" aria-checked="true" aria-label="Blur" type="button"><i></i></button>
@@ -870,17 +893,7 @@
               <button class="switch" id="spStageBg" role="switch" aria-checked="false" aria-label="Keyboard background" type="button"><i></i></button>
             </div>
           </div>
-        </div>
-        <div class="sp-col">
-        <button class="sp-card" type="button" role="radio" aria-checked="false" tabindex="-1" data-style-choice="glass" aria-describedby="spGlassText" data-lock>
-          <span class="sp-shot"><img src="img/ui/glass.webp" alt="The Lighting tab in the Liquid glass UI" width="720" height="480" draggable="false"></span>
-          <span class="sp-meta">
-            <span class="sp-name"><b>Liquid glass</b></span>
-            <span class="sp-text" id="spGlassText">Controls are see-through glass that blurs the picture behind them, like iOS.</span>
-          </span>
-          <svg class="sp-tick" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7.6 12.4l3 3 5.8-6.2"/></svg>
-        </button>
-          <div class="sp-opts" id="spOptsGlass" data-opts="glass" role="group" aria-label="Liquid glass options" hidden>
+          <div class="sp-opts off" id="spOptsGlass" data-opts="glass" role="group" aria-label="Liquid glass options" aria-hidden="true" inert>
             <div class="sp-opts-head"><span>Same sliders as Settings, Theme.</span><button class="btn small ghost" id="spGlassReset" type="button">Reset</button></div>
             <div class="sp-sliders">
               <label class="sp-rng"><span class="sp-rng-top"><b>Blur</b><output id="spGBlurVal" for="spGBlur"></output></span><input class="range" id="spGBlur" data-glass="blur" type="range" min="0" max="12" step="0.5" value="2.5" aria-label="Blur"></label>
@@ -892,7 +905,7 @@
         </div>
       </div>
       <button class="btn primary sp-go" id="spGo" type="button" data-lock>Continue</button>
-      <p class="sp-note">Both are shown over a background picture, which is optional (Settings, Theme).</p>
+      <p class="sp-note">The preview is shown over a background picture, which is optional (Settings, Theme).</p>
     </section>
 
     <section class="scr scr-devices" aria-label="Devices">

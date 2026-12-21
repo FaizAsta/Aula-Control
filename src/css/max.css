@@ -40,18 +40,10 @@ html:not(.glass) #maxRoot .ka-exp {
 
 /* ------------------------------------------------------------------------------------------------ Screen cover (maxscreen-ui.js)
    The F75 Max's 128 x 128 screen: a preview of the cover as the screen will show it, what is playing, and the send button.
-   Both screen cards are on the Lighting page. Each column stacks its own cards, so each card sits right under what is above it whatever
-   the height of the other column: the effect list with the Custom GIF card under it, the lighting controls with the Screen cover card
-   under them. On a narrow window the page is one column (app.css) and the cards follow in this order: effects, controls, Screen cover,
-   Custom GIF (the columns stop being boxes, and `order` sorts their cards). */
-.mx-col { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
-@media (max-width: 880px) {
-  .mx-col { display: contents; }
-  .mx-col:nth-child(1) > :nth-child(1) { order: 1; }
-  .mx-col:nth-child(2) > :nth-child(1) { order: 2; }
-  .mx-col:nth-child(2) > :nth-child(2) { order: 3; }
-  .mx-col:nth-child(1) > :nth-child(2) { order: 4; }
-}
+   Both screen cards are on the Lighting page, as cards of its grid (Edit layout, widgets.css): by default the Custom GIF card sits under the
+   effects and the Screen cover card under the lighting controls, and the grid packs each right under what is above it. On a narrow window the
+   page is one column (app.css) and the cards follow in this order: effects, controls, Screen cover, Custom GIF. */
+
 #mxCoverCard .field-head, #mxGifCard .field-head, #mxEditorCard > .field:first-child .field-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 #mxCoverCard .exp-badge, #mxGifCard .exp-badge, #mxEditorCard .exp-badge {
   flex: none;

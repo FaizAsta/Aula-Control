@@ -74,6 +74,7 @@ Battery, lighting effects, per-key RGB and a live preview.
 - Panels and buttons become glass that blurs the picture behind them. **Classic** is still the default.
 - Sliders and switches are liquid glass in both styles: a white thumb that turns into a clear lens while you hold it. They need WebGL; without it you get the plain slider.
 - Looks best with a background picture (Settings > Theme).
+- The **Which UI do you want to use?** screen is shown once, on a first install. To see it again, press **Open** next to **Customisation screen** in **Settings > Theme**: it shows both looks on a live picture, starts on the one you use now, and changes nothing until you press **Continue** (**Back** or Esc returns to the app as it was).
 - On an older computer, set **Refraction** to 0 under **Customise** for much lighter glass. Switch back to **Classic** there any time.
 - **Edge shape** under **Customise**: **Circle** (soft, round bend, the default) or **Squircle** (flat middle, bend packed against the edge).
 - **Transparency** under **Customise**: how see-through the glass is. 35% is the Default look, 100% is fully clear glass (no tint at all), 0% is fully solid glass (nothing shows through).

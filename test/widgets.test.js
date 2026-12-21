@@ -48,6 +48,7 @@ test('the new text is translated into Russian and Arabic', () => {
   const strings = [
     'Edit layout', 'Reset layout', 'Put the cards back where they started', 'Done', 'Change size',
     'Drag a card to move it, pull its corner to resize it, or press − to remove it.', 'Removed cards', 'Effect description',
+    'Drag the keyboard picture to the left or right to make room beside it.',
     'Remove the {name} card', 'Add back the {name} card', // patterns: the code builds them as `Remove the ${label} card`
   ];
   for (const f of ['i18n-ru.js', 'i18n-ar.js']) {
@@ -68,9 +69,9 @@ test('the keyboard picture (.stage) can be pulled too: it is dressed with the sa
   const css = src('css', 'widgets.css');
   assert.match(html, /<section class="stage" aria-label="Keyboard preview">/);
   assert.match(js, /\$\('\.stage'\)/, 'finds the picture');
-  assert.match(js, /all\.stage\s*=\s*\{\s*c: stage\.c, h: stage\.h\s*\}/, 'saved next to the grids');
+  assert.match(js, /all\.stage\s*=\s*\{\s*c: stage\.c, h: stage\.h, s: stage\.side\s*\}/, 'saved next to the grids (with the side it is pushed to)');
   assert.match(js, /delete all\.stage/, 'the default size is not stored');
-  assert.match(js, /moveStage\(COLS, 0\);\s*\n\s*save\(g\)/, 'Reset layout puts it back');
+  assert.match(js, /moveStage\(COLS, 0, 'center'\);\s*\n\s*save\(g\)/, 'Reset layout puts it back, in the middle');
   assert.match(js, /closest\('\.stage\.wg-stage > \.wg-grip'\)/, 'its handles start a resize');
   assert.match(js, /readAll\(\)\.stage/, 'a saved size is applied on start');
   assert.match(css, /\.stage\[data-wsized\]/);
@@ -135,7 +136,7 @@ test('one corner handle changes width and height together (cards and the keyboar
   assert.match(js, /d\.edge\.includes\('s'\) \? Math\.max\(0, d\.h0/, 'a card: the height follows the pointer up and down');
   assert.match(js, /setSize\(it, it\.c, d\.H != null \? d\.H : null\)/, 'a card: both are kept when the handle is let go');
   assert.match(js, /if \(d\.edge\.includes\('e'\)\) \{\s*d\.W = /, 'the picture: width');
-  assert.match(js, /if \(d\.edge\.includes\('s'\)\) \{\s*d\.H = /, 'the picture: height, in the same move');
+  assert.match(js, /if \(d\.edge\.includes\('s'\)\) d\.H = /, 'the picture: height, in the same move');
   assert.match(js, /borderBottomRightRadius/, 'the line is drawn concentric with the card\'s own corner');
   assert.match(css, /\.wg-grip \{[^}]*right: 0;[^}]*bottom: 0;[^}]*cursor: nwse-resize/, 'in the bottom-right corner');
   assert.doesNotMatch(css, /data-edge="[es]"/, 'no styles are left for the old bars');
@@ -148,5 +149,92 @@ test('the outline of a card in edit mode is a plain neutral colour, 3px thick, n
   for (const r of rules) {
     assert.match(r, /box-shadow:\s*inset 0 0 0 3px color-mix\(in srgb, var\(--text\) \d+%, transparent\)/, r.trim().slice(0, 60));
     assert.doesNotMatch(r.replace(/\/\*[\s\S]*?\*\//g, ''), /glow/, 'no accent colour in the outline');
+  }
+});
+
+test('a narrow keyboard picture can be pushed to the left or the right and joins the grid there, so the cards that fit fill the room beside it', () => {
+  const js = src('js', 'widgets.js');
+  const css = src('css', 'widgets.css');
+  // the side is part of the picture's saved size; an old save without it is "centre"; a full-width picture has no side
+  assert.match(js, /const SIDES = \['start', 'end'\]/);
+  assert.match(js, /setStage\(savedStage\.c, savedStage\.h, savedStage\.s\)/, 'a saved side is applied on start');
+  assert.match(js, /stage\.side = stage\.c < COLS && SIDES\.includes\(side\) \? side : 'center'/);
+  // it is moved into the grid (first in the order, in the columns at its side) only while the Lighting grid is on screen, and goes back otherwise
+  assert.match(js, /function placeStage\(\)/);
+  assert.match(js, /g\.el\.prepend\(el\)/, 'first card of the grid');
+  assert.match(js, /el\.style\.order = '-1'/);
+  assert.match(js, /COLS - stage\.c \+ 1 : 1\} \/ span \$\{stage\.c\}/, 'columns at its side');
+  assert.match(js, /parent\.insertBefore\(el, next/, 'back above the cards on the other pages');
+  assert.match(js, /placeStage\(\); \/\/ the picture joins the grid/, 'sync() decides it on every page change');
+  assert.match(js, /!oneColumn\.matches/, 'not in a one-column window: there is no room beside it');
+  // in the grid it asks for its rows like a card, so the cards pack around it
+  assert.match(js, /the keyboard picture pushed to one side: it asks for its rows like a card does/);
+  assert.match(js, /g\.ro\.observe\(el\)/);
+  // moving it: drag (the body of the picture), the arrow keys, and Reset layout
+  assert.match(js, /kind: 'stagedrag'/);
+  assert.match(js, /closest\('\.stage\.wg-stage'\)/);
+  assert.match(js, /if \(p\.it === stage\) startStageDrag\(p, e\)/);
+  assert.match(js, /\/\^Arrow\(Left\|Right\)\$\/\.test\(e\.key\)/);
+  assert.match(js, /function dropStage/);
+  assert.match(js, /id: 'wg-move'/, 'it slides to its new place');
+  // a card dragged over the room beside the picture goes to the front of the order
+  assert.match(js, /the room beside the picture: the card goes in front of the others/);
+  // right-to-left languages: left and right are decided on the screen, the saved side is "start" / "end"
+  assert.match(js, /getComputedStyle\(document\.documentElement\)\.direction === 'rtl'/);
+  // the picture is not moved in the DOM except by placeStage and the undockStage it calls (and never by the card code)
+  assert.match(js, /\} else undockStage\(\);/, 'placeStage puts it back through undockStage');
+  assert.doesNotMatch(js.replace(/function placeStage[\s\S]*?\n  \}\n/, '').replace(/function undockStage[\s\S]*?\n  \}\n/, ''), /(prepend|insertBefore|appendChild)\(\s*(el|stage\.el)\b/);
+  // the style sheet: the grid card rules, the edge it sits at on the other pages, the handle on the free corner
+  assert.match(css, /\.wgrid > \.stage\[data-wdock\]\s*\{[^}]*width: 100%/, 'its columns, not auto: an end-aligned box does not stretch');
+  assert.match(css, /\.stage\[data-wsized\]\[data-wside=\"start\"\]\s*\{\s*margin-inline: 0 auto/);
+  assert.match(css, /\.stage\[data-wsized\]\[data-wside=\"end\"\]\s*\{\s*margin-inline: auto 0/);
+  assert.match(css, /\.stage\[data-wflip\] > \.wg-grip\s*\{[^}]*left: 0/);
+  // the hint line that says so is only there while the picture is narrower than the page
+  assert.match(js, /hintStage\.hidden = !\(stage\.c < COLS\)/);
+});
+
+// ------------------------------------------------------------------ the F75 Max and the F75 HE
+
+test('the F75 Max and F75 HE Lighting page is a grid of cards too, one saved layout per keyboard', () => {
+  const ui = src('js', 'max-ui.js');
+  assert.match(ui, /el\('div', \{ class: 'split wgrid', 'data-wgrid': `lighting-\$\{FAM\.id\}` \}/, 'grid "lighting-max" or "lighting-he"');
+  assert.match(ui, /node\.classList\.add\('wg'\)/);
+  assert.match(ui, /Object\.assign\(node\.dataset, \{ wid: id, wc, wmin, wlabel: label \}\)/, 'every card has a name, a width, a narrowest width and a label');
+  const cards = [...ui.matchAll(/card\((?:screenCard\.)?(\w+), '(\w+)', (\d+), (\d+), '([^']+)'\)/g)];
+  assert.deepEqual(cards.map((m) => m[2]), ['effects', 'controls', 'cover', 'gif']);
+  for (const [, , id, wc, wmin] of cards) assert.ok(+wmin >= 1 && +wmin <= +wc && +wc <= 12, `${id}: widths`);
+  // the cards the fx panels and the Max screen file hand out are still groups with a .field inside (widgets.css hides a card with no visible .field)
+  assert.match(ui, /const controlsGroup = el\('div', \{ class: 'group' \}/);
+  assert.match(ui, /const effectsBlock = el\('div', \{ class: 'block' \}/);
+});
+
+test('widgets.js finds the grids of the F75 Max / F75 HE page when it is built and lets go of them when it is taken down', () => {
+  const js = src('js', 'widgets.js');
+  const ui = src('js', 'max-ui.js');
+  assert.match(js, /function scan\(\)/);
+  assert.match(js, /if \(!g\.el\.isConnected\) drop\(g\)/, 'a grid that left the page is dropped');
+  assert.match(js, /new MutationObserver\(scan\)\.observe\(maxRoot, \{ childList: true \}\)/, 'the page is built into #maxRoot');
+  assert.match(js, /watch\.observe\(maxRoot, \{ attributes: true, attributeFilter: \['hidden'\], subtree: true \}\)/, 'its sections switch by [hidden]');
+  assert.match(js, /attributeFilter: \['data-screen', 'data-family', 'data-max-view'\]/);
+  assert.doesNotMatch(js, /if \(!grids\.length\) return;/, 'no grid at start is fine: the Max page comes later');
+  assert.match(js, /scroller: el\.closest\('\.panels, #maxRoot'\)/, 'dragging scrolls the Max screen too');
+  assert.match(js, /g\.ro\.disconnect\(\)/);
+  // the keyboard picture must not be lost with a page it was moved into
+  assert.match(js, /function letGo\(\)/);
+  assert.match(js, /window\.AulaWidgets = \{[^}]*\bscan\b[^}]*\bletGo\b[^}]*\}/);
+  assert.equal((ui.match(/window\.AulaWidgets\.letGo\(\)/g) || []).length, 2, 'before build() and unbuild() empty #maxRoot');
+  for (const m of ui.matchAll(/window\.AulaWidgets\.letGo\(\);[^\n]*\n\s*root\.textContent = '';/g)) assert.ok(m[0]);
+});
+
+test('the effect header keeps its space on the F75 Max / F75 HE page, where it is part of the effects card', () => {
+  const css = src('css', 'widgets.css');
+  assert.match(css, /\.wgrid\[data-wgrid="lighting"\] > \.block\.wg > \.eff-top \{ margin-bottom: 0; \}/);
+  assert.doesNotMatch(css.replace(/\/\*[\s\S]*?\*\//g, ''), /\.wgrid > \.block\.wg > \.eff-top/);
+});
+
+test('the names of the new cards are translated into Russian and Arabic', () => {
+  for (const f of ['i18n-ru.js', 'i18n-ar.js']) {
+    const dict = src('js', f);
+    for (const s of ['Lighting effects', 'Lighting controls', 'Screen cover', 'Custom GIF']) assert.ok(dict.includes(JSON.stringify(s) + ':'), `${f}: ${s}`);
   }
 });

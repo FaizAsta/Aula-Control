@@ -703,10 +703,12 @@ test('both screen cards are on the Lighting page, each under the column it belon
   assert.match(ui, /screenCard = FAM\.id === 'max' && window\.AulaMaxScreenUI \? window\.AulaMaxScreenUI\.create\(/, 'only the F75 Max has the cards');
   assert.ok(ui.indexOf('screenCard = FAM.id') < ui.indexOf("const lighting = el('div', { id: 'mxLighting' }"), 'the cards are made before the Lighting page is built');
 
-  // Lighting: left column = effects, then the Custom GIF card; right column = controls, then the Screen cover card
-  assert.match(ui, /el\('div', \{ class: 'mx-col' \}, effectsBlock, screenCard\.gifNode\)/);
-  assert.match(ui, /el\('div', \{ class: 'mx-col' \}, controlsGroup, screenCard\.coverNode\)/);
-  assert.match(ui, /: el\('div', \{ class: 'split' \}, effectsBlock, controlsGroup\)\);/, 'every other keyboard keeps the two plain columns');
+  // Lighting: a grid of cards (Edit layout). Effects (7 columns) and controls (5) first; the F75 Max adds the Screen cover card (5, so it packs under the
+  // controls) and the Custom GIF card (7, under the effects). Every other keyboard has the two cards only.
+  assert.match(ui, /el\('div', \{ class: 'split wgrid', 'data-wgrid': `lighting-\$\{FAM\.id\}` \}/);
+  assert.match(ui, /card\(effectsBlock, 'effects', 7, 5, 'Lighting effects'\),\s*card\(controlsGroup, 'controls', 5, 4, 'Lighting controls'\),/);
+  assert.match(ui, /\.\.\.\(screenCard \? \[card\(screenCard\.coverNode, 'cover', 5, 4, 'Screen cover'\), card\(screenCard\.gifNode, 'gif', 7, 5, 'Custom GIF'\)\] : \[\]\)/, 'only the F75 Max has the screen cards');
+  assert.doesNotMatch(ui, /mx-col|mx-split-cover/, 'the two stacked columns are gone: the grid packs the cards');
   const lightingSrc = ui.slice(ui.indexOf("const lighting = el('div', { id: 'mxLighting' }"), ui.indexOf('// ---- TFT Editor'));
   assert.doesNotMatch(lightingSrc, /screenEditor/, 'the screen editor has left the Lighting page for the TFT Editor page');
 
@@ -715,11 +717,9 @@ test('both screen cards are on the Lighting page, each under the column it belon
   assert.doesNotMatch(kb, /screenCard/, 'the Keyboard page holds no screen card');
   assert.doesNotMatch(ui, /screenCard\.node/, 'nothing uses the old single card');
 
-  // the columns stack their own cards on a wide window; on a narrow one the cards follow effects, controls, cover, GIF
-  assert.match(css, /\.mx-col \{ display: flex; flex-direction: column; gap: 22px; min-width: 0; \}/);
-  assert.match(css, /@media \(max-width: 880px\) \{\s*\.mx-col \{ display: contents; \}/);
-  assert.match(css, /\.mx-col:nth-child\(2\) > :nth-child\(2\) \{ order: 3; \}/);
-  assert.match(css, /\.mx-col:nth-child\(1\) > :nth-child\(2\) \{ order: 4; \}/);
+  // the grid packs each card under what is above it on a wide window; on a narrow one the cards follow the order they are built in: effects, controls, cover, GIF
+  assert.doesNotMatch(css, /\.mx-col/, 'no stacked columns any more');
+  assert.ok(ui.indexOf("card(controlsGroup, 'controls'") < ui.indexOf("card(screenCard.coverNode, 'cover'") && ui.indexOf("card(screenCard.coverNode, 'cover'") < ui.indexOf("card(screenCard.gifNode, 'gif'"), 'built in the narrow-window order');
   assert.match(css, /#mxCoverCard \.exp-badge, #mxGifCard \.exp-badge/, 'the Custom GIF card keeps its Experimental pill style');
 });
 

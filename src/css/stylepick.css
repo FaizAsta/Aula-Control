@@ -1,12 +1,13 @@
 /* ==========================================================================
    "Which UI do you want to use?" (js/stylepick.js, js/home.js): the screen between Start and the device list, shown once to
-   everybody who has not chosen yet. Two cards, Classic and Liquid glass, each with a picture of the real app; one is selected
-   (a radio group) and Continue applies it. The pictures are src/img/ui/*.webp, made by `npm run screenshots -- ui-previews`.
+   everybody who has not chosen yet. From the top: ONE big picture of the real app in the selected UI (top centre), the two buttons
+   under it that choose the UI (Classic, Liquid glass; a radio group), then that UI's own settings. Continue applies it. The pictures
+   under the live one are src/img/ui/*.webp, made by `npm run screenshots -- ui-previews`.
    Colours come from the same variables as everything else, so the light theme and Liquid glass apply. Liquid glass restyles the
-   cards in css/glass.css; every rule there starts with html.glass.
+   buttons in css/glass.css; every rule there starts with html.glass.
 
-   The selected card also has its options under it (.sp-opts) and a LIVE picture of the app on it (.sp-live, an iframe of this same
-   page in preview mode; js/stylepick-ui.js). The rules for the page inside that iframe are at the end of this file (html.preview).
+   The picture is LIVE (.sp-live, an iframe of this same page in preview mode; js/stylepick-ui.js) and follows the settings below it.
+   The rules for the page inside that iframe are at the end of this file (html.preview).
    ========================================================================== */
 
 /* This screen is taller than the others, so on the smallest window it may scroll (its scroll bar is hidden, like the device list's). */
@@ -17,32 +18,44 @@
   padding-top: clamp(14px, 4vh, 40px);
 }
 .scr-style::-webkit-scrollbar { display: none; }
+/* Nothing on this screen shrinks: when the window is too short the screen scrolls instead of squashing the picture or Continue. */
+.scr-style > * { flex: none; }
 /* margin:auto on the first and last child centres the block when there is room, and lets it start at the top when there is not */
 .scr-style > :first-child { margin-top: auto; }
 .scr-style > :last-child { margin-bottom: auto; }
 
 .sp-title { font-size: clamp(24px, 3.6vw, 34px); font-weight: 700; }
-.sp-sub { margin: 8px 0 clamp(10px, 2vh, 18px); max-width: 620px; color: var(--muted); font-size: 13.5px; text-wrap: balance; }
+.sp-sub { margin: 8px 0 clamp(10px, 2vh, 16px); max-width: 620px; color: var(--muted); font-size: 13.5px; text-wrap: balance; }
 
-.sp-cards {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
-  width: min(900px, 100%);
+/* One column, centred: the picture, the two buttons, the settings. */
+.sp-main { display: flex; flex-direction: column; gap: 12px; width: min(720px, 100%); min-width: 0; }
+
+/* The picture of the app: shown from the top (a 3:2 window); on a short window it is cropped from the bottom, never stretched. */
+.sp-shot {
+  position: relative;
+  display: block;
+  aspect-ratio: 3 / 2;
+  max-height: clamp(180px, 33vh, 400px);
+  width: 100%;
+  overflow: hidden;
+  border-radius: 22px;
+  background: rgb(var(--ink) / 0.05);
+  box-shadow: inset 0 0 0 1px var(--line-2), 0 22px 44px -26px rgb(var(--shade) / 0.85);
 }
+.sp-pic { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; opacity: 0; transition: opacity 0.35s; user-select: none; -webkit-user-drag: none; }
+.sp-pic.on { opacity: 1; }
 
-.sp-cards { align-items: start; }
-.sp-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+/* The two buttons under the picture. */
+.sp-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 
 .sp-card {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 12px;
   min-width: 0;
-  padding: 10px 10px 14px;
+  padding: 12px 46px 13px 16px;
   border: 0;
-  border-radius: 24px;
+  border-radius: 20px;
   background: rgb(var(--tile) / 0.78);
   box-shadow: inset 0 0 0 1px var(--line-2);
   color: var(--text);
@@ -59,32 +72,18 @@
   box-shadow: inset 0 0 0 2px var(--accent), 0 16px 34px -18px rgb(var(--glow) / 0.8);
 }
 
-/* The picture of the app. Shown whole at the top (a 3:2 window); on a short window it is cropped from the bottom, never stretched. */
-.sp-shot {
-  position: relative;
-  display: block;
-  aspect-ratio: 3 / 2;
-  max-height: clamp(140px, 28vh, 280px);
-  width: 100%;
-  overflow: hidden;
-  border-radius: 16px;
-  background: rgb(var(--ink) / 0.05);
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-.sp-shot img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; user-select: none; -webkit-user-drag: none; }
-
-.sp-meta { display: flex; flex-direction: column; gap: 6px; padding: 0 8px 0 6px; min-width: 0; }
+.sp-meta { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .sp-name { display: flex; align-items: center; gap: 10px; }
-.sp-name b { font: 650 17px var(--font-display); }
-.sp-text { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.sp-name b { font: 650 16px var(--font-display); }
+.sp-text { color: var(--muted); font-size: 12px; line-height: 1.42; }
 
 /* The tick in the corner of the selected card. */
 .sp-tick {
   position: absolute;
-  top: 20px;
-  right: 20px;
-  width: 26px;
-  height: 26px;
+  top: 13px;
+  right: 14px;
+  width: 24px;
+  height: 24px;
   fill: none;
   stroke: var(--hi);
   stroke-width: 2.2;
@@ -99,20 +98,17 @@
 .sp-tick path { stroke: #fff; }
 .sp-card[aria-checked="true"] .sp-tick { opacity: 1; transform: none; }
 
-.sp-go { height: 46px; margin-top: clamp(12px, 2vh, 20px); padding: 0 46px; font-size: 14px; }
-.sp-note { margin-top: 12px; color: var(--faint); font-size: 12px; }
+.sp-go { height: 46px; margin-top: clamp(12px, 2vh, 18px); padding: 0 46px; font-size: 14px; }
+.sp-note { margin-top: 10px; text-wrap: balance; color: var(--faint); font-size: 12px; }
 
-/* A narrow window: the cards sit one above the other, with the picture beside the words so the page stays short. */
-@media (max-width: 760px) {
-  .sp-cards { grid-template-columns: 1fr; gap: 12px; }
-  .sp-card { flex-direction: row; align-items: center; }
-  .sp-shot { width: 44%; flex: none; max-height: none; }
-  .sp-tick { top: 14px; right: 14px; }
+/* A narrow window: the two buttons sit one above the other. */
+@media (max-width: 560px) {
+  .sp-cards { grid-template-columns: 1fr; gap: 8px; }
 }
 
 /* ---------------------------------------------------------------------------------------------------------------------------
    The live picture: the app's own window (1200 x 800) in an iframe, scaled to the width of the card by stylepick-ui.js. It fades in
-   over the screenshot once it is ready, and is cut off at the bottom of the card like the screenshot is when the window is short.
+   over the screenshots once it is ready, and is cut off at the bottom of the picture like they are when the window is short.
    --------------------------------------------------------------------------------------------------------------------------- */
 .sp-live {
   position: absolute;
@@ -131,22 +127,28 @@
 .sp-shot.live .sp-live { opacity: 1; }
 
 /* ---------------------------------------------------------------------------------------------------------------------------
-   The options under the selected card: a small panel, in the same colours as the cards.
+   The settings of the selected UI, under the two buttons: a small panel, in the same colours as the cards. Both panels sit in the same
+   grid cell, so the space is as tall as the taller one and nothing jumps when the choice changes; the other one is "off".
    --------------------------------------------------------------------------------------------------------------------------- */
+.sp-optstack { display: grid; }
+.sp-optstack > .sp-opts { grid-area: 1 / 1; align-self: start; }
 .sp-opts {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 14px 12px;
-  border-radius: 18px;
+  padding: 11px 16px 13px;
+  border-radius: 20px;
   text-align: left;
   background: rgb(var(--tile) / 0.78);
   box-shadow: inset 0 0 0 1px var(--line-2);
-  animation: sp-opts-in 0.3s var(--spring) both;
+  transition: opacity 0.28s, transform 0.35s var(--spring), visibility 0s;
 }
-@keyframes sp-opts-in {
-  from { opacity: 0; transform: translateY(-6px); }
-  to { opacity: 1; transform: none; }
+.sp-opts.off {
+  opacity: 0;
+  transform: translateY(-8px);
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.18s, transform 0.2s, visibility 0s linear 0.2s;
 }
 .sp-opt { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .sp-opt-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -154,12 +156,15 @@
 .sp-opt-text span { color: var(--muted); font-size: 12px; line-height: 1.35; }
 .sp-opts-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 26px; color: var(--muted); font-size: 12px; }
 .sp-opts-head .btn { height: 26px; padding: 0 12px; font-size: 12px; }
-.sp-sliders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 22px; }
+.sp-sliders { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 18px; }
 .sp-rng { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .sp-rng-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .sp-rng-top b { font-weight: 600; font-size: 12.5px; }
 .sp-rng-top output { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .sp-rng .range { width: 100%; }
+@media (max-width: 700px) {
+  .sp-sliders { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 22px; }
+}
 @media (max-width: 520px) {
   .sp-sliders { grid-template-columns: 1fr; }
 }

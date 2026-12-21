@@ -1,13 +1,14 @@
 /*
  * "Which UI do you want to use?" (home.js draws the screen, stylepick.js decides who is asked): what goes with the SELECTED card.
  *
- *   - Under it, that style's options: Classic has Blur and Keyboard background, Liquid glass has its four sliders (the same ones as
- *     Settings, Theme). They are a draft kept here: nothing is applied or saved until Continue (home.js asks for draft()).
- *   - On it, a LIVE picture of the app. It is this same page opened inside an iframe in preview mode (boot.js, app.js): the demo
- *     keyboard over the preset background, with its settings in memory only. Each change is sent to it with postMessage, so the
- *     picture changes as the switch or slider moves. The two screenshots (img/ui) stay underneath until the live picture says it is
- *     ready, and they are all the card that is not selected shows, so only one extra copy of the app runs, and only while the
- *     question is on screen.
+ *   - Under the two buttons, that style's settings: Classic has Blur and Keyboard background, Liquid glass has its four sliders (the
+ *     same ones as Settings, Theme). They are a draft kept here: nothing is applied or saved until Continue (home.js asks for draft()).
+ *     Both panels sit in the same place; the one that is not selected is "off" (invisible and inert).
+ *   - Above the buttons, ONE big LIVE picture of the app in the selected UI. It is this same page opened inside an iframe in preview
+ *     mode (boot.js, app.js): the demo keyboard over the preset background, with its settings in memory only. Each change is sent to it
+ *     with postMessage, so the picture changes as the switch or slider moves. The two screenshots (img/ui) stay underneath until the
+ *     live picture says it is ready (only the selected style's is visible), so only one extra copy of the app runs, and only while
+ *     the question is on screen.
  */
 (() => {
   'use strict';
@@ -25,10 +26,10 @@
   let opened = false;
   let pick = 'classic';
   let draftState = null; // { blur, stageBgOn, glass: { blur, bezel, amount, chroma } }
-  const frames = new Map(); // style -> { frame, shot, ready }
+  const frames = new Map(); // style -> { frame, shot, ready } (only the selected style has one; the picture is the same box for both)
   let pushQueued = false;
 
-  const card = (style) => root.querySelector(`.sp-card[data-style-choice="${style}"]`);
+  const shotBox = () => root.querySelector('#spShot');
   const defaults = () => (window.AulaGlass && window.AulaGlass.clean ? window.AulaGlass.clean(null) : { blur: 2.5, bezel: 14, amount: 60, chroma: 0 });
 
   // ------------------------------------------------------------------- the controls
@@ -68,8 +69,7 @@
   }
 
   function makeFrame(style) {
-    const c = card(style);
-    const shot = c && c.querySelector('.sp-shot');
+    const shot = shotBox();
     if (!shot || !draftState) return;
     const frame = document.createElement('iframe');
     frame.className = 'sp-live';
@@ -132,11 +132,18 @@
     select(style);
   }
 
-  /** A card was selected: its options show under it, and its live picture replaces the other one. */
+  /** A button was selected: the picture shows that UI, and its settings show under the buttons. */
   function select(style) {
     if (!opened) return;
     pick = style;
-    for (const box of $$('.sp-opts')) box.hidden = box.dataset.opts !== style;
+    for (const box of $$('.sp-opts')) {
+      const off = box.dataset.opts !== style;
+      box.classList.toggle('off', off);
+      box.inert = off; // out of the tab order and the screen reader's reach while it is not the selected one
+      if (off) box.setAttribute('aria-hidden', 'true');
+      else box.removeAttribute('aria-hidden');
+    }
+    for (const img of $$('.sp-pic')) img.classList.toggle('on', img.dataset.pic === style); // the screenshot under the live picture
     for (const s of Array.from(frames.keys())) if (s !== style) dropFrame(s);
     if (!frames.has(style)) makeFrame(style);
   }

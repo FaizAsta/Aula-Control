@@ -20,7 +20,9 @@
   grid-column: span 6; /* until js/widgets.js has placed it */
 }
 .wgrid > .block.wg { border-radius: var(--r-group); }
-.wgrid > .block.wg > .eff-top { margin-bottom: 0; } /* the space under a card is the card's own margin now */
+/* the space under a card is the card's own margin now. Only on the F75's page, where the effect description is a card of its own; on the F75 Max / F75 HE
+   page (grids "lighting-max", "lighting-he") it heads the effects card and keeps the space between it and the pictures. */
+.wgrid[data-wgrid="lighting"] > .block.wg > .eff-top { margin-bottom: 0; }
 
 /* A card with nothing to show (every control in it is hidden for this effect) is not drawn at all. */
 .wgrid > .group.wg:not(:has(> .field:not([hidden]))) { display: none; }
@@ -31,13 +33,29 @@
 
 /* --------------------------------------------------------- the keyboard picture */
 
-/* The picture above the cards (.stage) is not in the grid, but it can be pulled like a card: narrower (centred, in the same 12 columns,
+/* The picture above the cards (.stage) can be pulled like a card: narrower (centred, in the same 12 columns,
    js/widgets.js sets --st-c) and taller or shorter. Its automatic height is the one in app.css. */
 .stage[data-wsized] {
   width: calc((100% - var(--wg-col-gap, 22px) * 11) / 12 * var(--st-c, 12) + var(--wg-col-gap, 22px) * (var(--st-c, 12) - 1));
   margin-inline: auto;
 }
 .stage[data-hsized] { max-height: 64vh; } /* a window that got smaller never lets the picture push the cards out of sight */
+
+/* A narrow picture can also be pushed to one side (data-wside, js/widgets.js; "start" is the left edge, the right one in a right-to-left
+   language). On the pages that have no cards to fill the room beside it, it just sits at that edge, above the page. */
+.stage[data-wsized][data-wside="start"] { margin-inline: 0 auto; }
+.stage[data-wsized][data-wside="end"] { margin-inline: auto 0; }
+
+/* On the Lighting page, pushed to a side, the picture is moved into the grid as its first card (data-wdock): js/widgets.js gives it its columns
+   (grid-column) and its rows, like a card, and the cards that fit pack up in the room beside it (dense flow, above). The column rule above
+   is not needed there. It scrolls with the cards instead of staying above them. Not an entrance (animation): it has been on screen all along. */
+.wgrid > .stage[data-wdock] {
+  width: 100%; /* of its columns (not auto: a box that is aligned to the end of its area does not stretch, and all it holds is laid over it) */
+  min-width: 0;
+  margin: 0 0 14px;
+  animation: none;
+}
+.wgrid > .stage[data-wdock][data-wside="end"] { justify-self: end; } /* while it is eased or pulled narrower than its columns it stays at its edge */
 
 /* ------------------------------------------------------------- header buttons */
 
@@ -50,6 +68,8 @@
 .wg-done .ico { width: 15px; height: 15px; stroke-width: 2.2; }
 
 .wg-hint { margin: 0 2px 14px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.wg-hint-stage { display: block; }
+.wg-hint-stage[hidden] { display: none; }
 
 /* ------------------------------------------------------- the tray of removed cards */
 
@@ -107,12 +127,14 @@
    accent), 3px thick, like the tiles on a phone's quick panel in edit mode. It follows the card's rounded corners (the ring inherits them).
    Resting is soft; keyboard focus is the strongest; a card being moved or pulled is in between. */
 
-/* The keyboard picture while editing: it cannot be moved, only pulled (its handles are the same as a card's). */
+/* The keyboard picture while editing: it can be pulled (its handle is the same as a card's), and, narrower than the page, dragged to the left
+   or the right. */
 .stage.wg-stage {
   user-select: none;
   -webkit-user-select: none;
   touch-action: none;
 }
+.stage.wg-stage[data-wsized] { cursor: grab; }
 .stage.wg-stage:focus-visible { outline: none; }
 .stage.wg-stage:focus-visible > .wg-ring { box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--text) 80%, transparent); }
 
@@ -168,6 +190,9 @@
 .wg-grip:hover svg, .wg-grip:focus-visible svg, .wg-resizing > .wg-grip svg { opacity: 1; transform: scale(1.14); }
 .wg-grip:focus-visible { outline: none; }
 .wg-grip:focus-visible svg { stroke: rgb(var(--glow-ink)); }
+/* A picture pushed against the right edge has no room to grow that way: its handle is on the bottom-left corner (the whole button is mirrored,
+   so the line and its growing on hover are too) and pulling it to the left makes the picture wider. */
+.stage[data-wflip] > .wg-grip { right: auto; left: 0; scale: -1 1; cursor: nesw-resize; }
 
 /* The round "-" in a card's top-left corner, like the edit mode of a phone's quick panel: a white circle with a red minus (removes the card;
    the tray above the grid puts it back). It sits on the corner, a little above the card's top edge, so it hardly touches the card's own
@@ -203,7 +228,7 @@
 
 /* One column in a narrow window: every card is full width, so the corner handle changes the height only (js/widgets.js); cards can still be moved. */
 @media (max-width: 880px) {
-  .stage[data-wsized] { width: auto; }
+  .stage[data-wsized], .stage[data-wsized][data-wside] { width: auto; margin-inline: 0; }
   .split.wgrid { grid-template-columns: minmax(0, 1fr); }
   .wgrid > .wg { grid-column: 1 / -1 !important; }
 }

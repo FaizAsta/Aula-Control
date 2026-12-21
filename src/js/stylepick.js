@@ -6,6 +6,9 @@
  * such question. The answer is stored as `styleAsked: true` next to `style` in the saved settings (app.js owns the saving),
  * so it is asked exactly once per person, not once per version. Closing the window before answering does not count as an
  * answer: the question comes back on the next start.
+ *
+ * Settings, Theme has a "Customisation screen" button that opens the same screen again whenever the person likes (home.js). That
+ * does not go through `owed` at all: styleAsked stays true, so who is asked on Start never changes.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();

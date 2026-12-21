@@ -32,6 +32,7 @@
 
   let screen = 'home';
   let entered = false; // has the person been in the main app yet (decides where Back goes)
+  let styleAgain = false; // the UI question was opened from Settings, Theme (not as the first-run question): Back, Escape and Continue return to the app
   let raf = 0;
   let cssW = 1;
   let cssH = 1;
@@ -281,6 +282,7 @@
     if (name !== 'devices') demoView = false;
     home.dataset.screen = name;
     shell.dataset.screen = name;
+    if (left === 'style' && name !== 'style') styleAgain = false; // wherever it goes, the question is over
     if (left === 'style' && name !== 'style' && SPUI) SPUI.close(); // the live pictures stop costing anything once the question is gone
     lock = null;
     lockBox = null;
@@ -400,7 +402,7 @@
   }
   $('#lpGo').addEventListener('click', confirmLang);
 
-  // ------------------------------------------------------------------- UI choice (once, after Start)
+  // ------------------------------------------------------------------- UI choice (once, after Start; again from Settings, Theme)
 
   const spCards = Array.from(home.querySelectorAll('#spCards .sp-card'));
   let spPick = 'classic'; // the card that is selected; nothing is applied or saved until Continue
@@ -424,16 +426,18 @@
     const on = spCards.find((c) => c.dataset.styleChoice === spPick);
     if (on) on.focus({ preventScroll: true }); // for the keyboard: arrows pick, Enter continues (a mouse click shows no focus ring)
   }
-  // Applies the choice, remembers that the question was answered, and carries on to the devices.
+  // Applies the choice, remembers that the question was answered, and carries on to the devices (or, when it was opened again from
+  // Settings, back to the app, where the keyboard is still connected).
   function confirmStyle() {
     if (screen !== 'style' || spDone) return;
     spDone = true;
+    const again = styleAgain;
     try {
       A.chooseStyle(spPick, SPUI ? SPUI.draft() : null); // the style and the options shown under it
     } catch (_) {
       /* the style could not be applied; the devices still open and Settings, Theme, UI still has the choice */
     }
-    go('devices');
+    go(again ? 'app' : 'devices');
   }
   for (const c of spCards) {
     c.addEventListener('click', () => markStyle(c.dataset.styleChoice, false));
@@ -443,6 +447,20 @@
     });
   }
   $('#spGo').addEventListener('click', confirmStyle);
+
+  // The question is asked once, but Settings, Theme has a "Customisation screen" button that opens it again at any time. It is the same
+  // screen with the same live pictures; it starts on the style and the options in use now, and nothing changes until Continue. Back
+  // (and Escape) return to the app without changing anything. styleAsked is already true, so this never touches who is asked on Start.
+  const againRow = document.getElementById('styleAgainRow');
+  const againBtn = document.getElementById('styleAgain');
+  if (againRow && !(SP && SPUI && window.AulaGlass)) againRow.hidden = true; // no Liquid glass in this build: there is no choice to make
+  if (againBtn) {
+    againBtn.addEventListener('click', () => {
+      if (screen !== 'app') return;
+      styleAgain = true;
+      go('style');
+    });
+  }
 
   // ------------------------------------------------------------------- devices
 
@@ -786,13 +804,13 @@
         confirmLang();
       }
     } else if (screen === 'style' && !document.querySelector('.upd:not([hidden])')) {
-      // Left / Up and Right / Down move the choice, Enter continues, Escape goes back to Start. Enter only counts from the
-      // question itself (or from nowhere in particular), never from the Back, Support or Update buttons.
+      // Left / Up and Right / Down move the choice, Enter continues, Escape goes back to Start (to the app when it was opened from
+      // Settings). Enter only counts from the question itself (or from nowhere in particular), never from the Back, Support or Update buttons.
       const t = e.target;
       // The sliders and switches under the selected card keep their own arrow keys and Enter.
       const here = t === document.body || t === document.documentElement || (!!(t.closest && t.closest('.scr-style')) && !t.closest('.sp-opts'));
       if (e.key === 'Escape') {
-        go('home');
+        go(styleAgain ? 'app' : 'home');
       } else if (here && SP && /^Arrow(Left|Up|Right|Down)$/.test(e.key)) {
         e.preventDefault();
         markStyle(SP.step(spPick, /Left|Up/.test(e.key) ? -1 : 1), true);

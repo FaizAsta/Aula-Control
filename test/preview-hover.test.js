@@ -242,6 +242,52 @@ test('pointing still lands on the right key with the canvas reaching past the pa
   }
 });
 
+// The window opens with a zoom (it starts at 94 %: css/glass-ios27.css), and the preview is first measured while that is running. A panel
+// seen through that transform has a smaller getBoundingClientRect(), but its layout size is what it always is, so the observer never fires
+// again: the canvas was sized from the smaller rectangle for good, ended short of the panel's right and bottom edges, and the pointer's
+// glow was cut off along a straight line there (a flat strip, "like a sheet"). The canvas is sized from the layout size instead.
+test('the canvas is sized from the panel\'s layout size, not from its rectangle on screen while the window is zooming in', () => {
+  globalThis.window = { devicePixelRatio: 1 };
+  globalThis.cancelAnimationFrame = globalThis.cancelAnimationFrame || (() => {});
+  let zoom = 0.94; // the window's opening zoom
+  const host = {
+    addEventListener() {},
+    removeEventListener() {},
+    offsetWidth: 900, // laid out at 900 x 320, whatever transform is on it
+    offsetHeight: 320,
+    getBoundingClientRect: () => ({ left: 40, top: 70, width: 900 * zoom, height: 320 * zoom }),
+  };
+  const canvas = { getContext: () => fakeCtx([]), parentElement: host, style: {}, addEventListener() {}, width: 0, height: 0 };
+  const view = new V.KeyboardView(canvas, { animate: false, flat: true });
+  const { x, y } = V.tiltBleed(900, 320);
+  assert.deepEqual([view.layout.w, view.layout.h], [900, 320], 'the layout size, not the zoomed-out rectangle');
+  assert.equal(canvas.style.width, `${900 + x * 2}px`, 'reaches the panel\'s right edge (and the bleed past it)');
+  assert.equal(canvas.style.height, `${320 + y * 2}px`, 'reaches the panel\'s bottom edge (and the bleed past it)');
+  zoom = 1; // the zoom is over and the observer stays quiet: nothing has to be measured again
+  view.resize();
+  assert.deepEqual([view.layout.w, view.layout.h], [900, 320], 'the same size once the window has settled');
+});
+
+test('the pointer glow starts under the pointer while the window is zooming in', () => {
+  const handlers = {};
+  const zoom = 0.94;
+  const host = {
+    addEventListener: (t, fn) => (handlers[t] = fn),
+    removeEventListener: (t) => delete handlers[t],
+    offsetWidth: 900,
+    offsetHeight: 320,
+    getBoundingClientRect: () => ({ left: 100, top: 100, width: 900 * zoom, height: 320 * zoom }),
+  };
+  globalThis.window = { devicePixelRatio: 1 };
+  globalThis.cancelAnimationFrame = globalThis.cancelAnimationFrame || (() => {});
+  const canvas = { getContext: () => fakeCtx([]), parentElement: host, style: {}, addEventListener() {}, width: 0, height: 0 };
+  const view = new V.KeyboardView(canvas, { animate: true, flat: false });
+  // The pointer is on the right edge of what is drawn on screen (100 + 900 x 0.94): the panel's own right edge, 900 px in.
+  handlers.pointermove(ptr(100 + 900 * zoom, 100 + 160 * zoom));
+  assert.ok(Math.abs(view.hm.tx - 900) < 1e-6, `x ${view.hm.tx}`);
+  assert.ok(Math.abs(view.hm.ty - 160) < 1e-6, `y ${view.hm.ty}`);
+});
+
 // ------------------------------------------------------------------ smoothness
 // The click ripple and the pointer glide used to step: the loop was fixed at ~30 fps, and every frame re-measured and
 // re-fonted every key legend (about a third of all the work). These keep it smooth.

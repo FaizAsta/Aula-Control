@@ -85,6 +85,15 @@
     }
     return { x: Math.ceil(bx) + 2, y: Math.ceil(by) + 2 }; // 2px spare for rounding and the anti-aliased edge
   }
+  /**
+   * How big an element is as it is laid out, in CSS pixels: { w, h }. Unlike getBoundingClientRect() it ignores transforms
+   * (the window's opening zoom, a card that is scaling), which is what drawing needs. A stand-in without offsetWidth (tests)
+   * is measured by its rectangle.
+   */
+  function layoutBox(el) {
+    const r = el.getBoundingClientRect();
+    return { w: el.offsetWidth || r.width, h: el.offsetHeight || r.height };
+  }
   const LABEL_REF = 100; // px size the legends are measured at, once; widths at any other size are scaled from it
   // Heavy and rounded, like the legends on the real caps: thin strokes blur on small caps. "Aula Legend" is the bundled
   // font (css/app.css); the system fonts after it only stand in until it has loaded, and for the arrow glyphs it lacks.
@@ -404,10 +413,15 @@
 
     resize() {
       const host = this.canvas.parentElement || this.canvas;
-      const r = host.getBoundingClientRect();
+      // The panel's laid-out size, NOT its on-screen rectangle: getBoundingClientRect() includes whatever transform the window has
+      // at this moment. The window opens with a zoom (it starts at 94 %, css/glass-ios27.css), and the preview is first measured while
+      // that is running; the panel's layout size never changes afterwards, so the observer never measures again and the canvas
+      // stayed about 6 % too small for good: short of the panel's right and bottom edges, so the pointer's glow was cut off along a
+      // straight line there ("a sheet lying over the edge") and the keyboard sat off centre.
+      const box = layoutBox(host);
       const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const w = Math.max(10, Math.floor(r.width));
-      const h = Math.max(10, Math.floor(r.height));
+      const w = Math.max(10, Math.floor(box.w));
+      const h = Math.max(10, Math.floor(box.h));
       // The canvas reaches a little past the panel on every side (see tiltBleed), so a leaning canvas never shows its own
       // edge. Always, not only while it leans: the lean is switched on and off at run time (Picture view, key editing).
       // Everything below keeps working in panel pixels: draw() moves the origin by the bleed.
@@ -516,8 +530,12 @@
       const host = this.canvas.parentElement;
       if (!host || !host.addEventListener) return;
       const local = (e) => {
+        // In the panel's own (laid-out) pixels, also while the window is mid-zoom and its rectangle is a little smaller than that
         const r = host.getBoundingClientRect();
-        return [e.clientX - r.left, e.clientY - r.top];
+        const box = layoutBox(host);
+        const sx = r.width > 0 && box.w > 0 ? box.w / r.width : 1;
+        const sy = r.height > 0 && box.h > 0 ? box.h / r.height : 1;
+        return [(e.clientX - r.left) * sx, (e.clientY - r.top) * sy];
       };
       const fine = (e) => e.pointerType !== 'touch';
       const move = (e) => {

@@ -5,6 +5,11 @@
 //   <div class="split wgrid" data-wgrid="lighting">                    the grid: 12 columns
 //     <div class="group wg" data-wid="speed" data-wc="5" data-wmin="4">  a card: its name, the width it starts with and the narrowest it may get
 //
+// Every keyboard has it. The F75, F75 Pro and F87 share the Lighting panel above (grid "lighting"). The F75 Max and the F75 HE have a
+// Lighting page that max-ui.js builds when one of them takes the window and throws away when it goes, so a grid can also come and go while
+// the app runs: scan() finds the new ones (it runs whenever #maxRoot gets or loses children) and lets go of the old ones. Each of those
+// keyboards saves its own arrangement ("lighting-max", "lighting-he"): they do not have the same cards.
+//
 // How it lays out. The grid has tiny rows (UNIT px). Every card measures its own height and asks for exactly the rows it needs
 // (grid-row: span n), with `grid-auto-flow: dense`, so cards of different heights pack against each other without gaps. A card
 // the person pulled taller gets a min-height instead of a fixed height, so its content can never be cut off. Moving a card
@@ -13,6 +18,11 @@
 // The keyboard picture above the cards (.stage) is not in the grid, but it has the same corner handle while editing: pull it sideways to
 // make the picture narrower or wider (it stays centred, in columns of the same 12) and up or down to make it shorter or taller. Its size
 // is one setting for every page (saved as "stage" next to the grids) and Reset layout puts it back.
+//
+// Pushed to one side: a picture that is narrower than the page can also be dragged to the left or the right (or put there with the arrow
+// keys). It then joins the Lighting grid as a card of its own, first in the order and in the columns at that side, so the cards that fit
+// (the grid packs them densely) fill the room beside it. Anywhere else (centred, full width, another page, a narrow window) it stays above the
+// cards as before. Which side is saved with its size (\"stage\": { c, h, s }) and Reset layout puts it back in the middle.
 //
 // Pulling is smooth: while a handle is held the card follows the pointer pixel by pixel (the cards around it already make room as it
 // grows); on release it eases into the nearest column and row, and so does a size that changes in one step (arrow keys, Reset layout).
@@ -85,7 +95,18 @@
   const STAGE_MAX_H = 600;
   const STAGE_STEP = 4; // px
   const STAGE_SNAP = 14; // px: pulled this close to its automatic height it is "automatic" again
-  const stage = { el: $('.stage'), c: COLS, h: 0, min: STAGE_MIN_C, label: 'Keyboard preview', ring: null, grips: null };
+  // side: where a picture narrower than the page sits: 'center' (the default), or at the 'start' / 'end' of the row (the left / right edge, the
+  // other way round in a right-to-left language, like the grid itself).
+  const SIDES = ['start', 'end'];
+  const stage = { el: $('.stage'), c: COLS, h: 0, side: 'center', min: STAGE_MIN_C, label: 'Keyboard preview', ring: null, grips: null, n: 0, anim: false, th: 0, sizeAnim: null, home: null };
+  const rtl = () => getComputedStyle(document.documentElement).direction === 'rtl';
+  /** Which edge the picture is pushed against on the screen: 'left', 'right', or 'center' (also when it is as wide as the page). */
+  function anchorOf(side = stage.side) {
+    if (side === 'center' || stage.c >= COLS) return 'center';
+    return (side === 'start') === !rtl() ? 'left' : 'right';
+  }
+  /** The side that puts the picture at a place on the screen ('left', 'right' or 'center'). */
+  const sideAt = (where) => (where === 'center' ? 'center' : (where === 'left') === !rtl() ? 'start' : 'end');
   function applyStage() {
     const el = stage.el;
     if (!el) return;
@@ -93,10 +114,14 @@
     el.toggleAttribute('data-wsized', stage.c < COLS);
     el.toggleAttribute('data-hsized', !!stage.h);
     el.style.height = stage.h ? `${stage.h}px` : '';
+    if (stage.side === 'center') el.removeAttribute('data-wside');
+    else el.dataset.wside = stage.side;
+    el.toggleAttribute('data-wflip', anchorOf() === 'right'); // widgets.css: its handle is on the bottom-left corner, the free one
   }
-  function setStage(c, h) {
+  function setStage(c, h, side) {
     stage.c = clamp(Math.round(+c) || COLS, STAGE_MIN_C, COLS);
     stage.h = h ? clamp(Math.round(+h), STAGE_MIN_H, STAGE_MAX_H) : 0;
+    stage.side = stage.c < COLS && SIDES.includes(side) ? side : 'center'; // a full-width picture has no side
     applyStage();
   }
   /** The height the picture has with nothing asked of it (reading it makes the browser lay out again). */
@@ -182,13 +207,58 @@
         it.el.style.gridRow = `span ${n}`;
       }
     }
+    const el = stage.el;
+    if (el && el.parentElement === g.el) {
+      // the keyboard picture pushed to one side: it asks for its rows like a card does
+      const h = stage.anim ? stage.th : el.offsetHeight;
+      if (h) {
+        const n = Math.ceil((h + GAP) / UNIT);
+        if (stage.n !== n) {
+          stage.n = n;
+          el.style.gridRow = `span ${n}`;
+        }
+      }
+    }
   }
+  /** Where the picture lives. Normally above the cards, outside the page that scrolls (pinned). Pushed to one side, and while the Lighting grid is
+   *  on screen, it is the first card of that grid, in the columns at its side: the cards that fit pack up beside it. Anywhere else it goes back. */
+  function placeStage() {
+    const el = stage.el;
+    if (!el) return;
+    if (!stage.home) stage.home = { parent: el.parentElement, next: el.nextElementSibling };
+    const g = grids.find((x) => x.el.getClientRects().length) || null;
+    const dock = !!g && stage.side !== 'center' && stage.c < COLS && !oneColumn.matches;
+    if (dock) {
+      if (el.parentElement !== g.el) {
+        g.el.prepend(el);
+        g.ro.observe(el); // its size changes (pulled, or a smaller window) move the cards around it
+      }
+      el.style.order = '-1';
+      el.style.gridColumn = `${stage.side === 'end' ? COLS - stage.c + 1 : 1} / span ${stage.c}`;
+      el.toggleAttribute('data-wdock', true);
+      fit(g);
+    } else undockStage();
+  }
+  /** Puts the picture back above the cards, if it was moved into a grid. */
+  function undockStage() {
+    const el = stage.el;
+    if (!el || !el.hasAttribute('data-wdock')) return;
+    const from = grids.find((x) => x.el === el.parentElement);
+    if (from) from.ro.unobserve(el);
+    const { parent, next } = stage.home;
+    parent.insertBefore(el, next && next.parentElement === parent ? next : null);
+    el.removeAttribute('data-wdock');
+    el.style.order = el.style.gridColumn = el.style.gridRow = '';
+    stage.n = 0;
+    stage.anim = false;
+  }
+  if (oneColumn.addEventListener) oneColumn.addEventListener('change', () => placeStage()); // the window got narrow: no room beside the picture
   const save = (g) => {
     const all = readAll();
     const same = g.items.every((it, i) => g.defaults[i].id === it.id && g.defaults[i].c === it.c && !it.r && !it.hidden);
     if (same) delete all[g.name];
     else all[g.name] = g.items.map((it) => (it.hidden ? { id: it.id, c: it.c, r: it.r, h: 1 } : { id: it.id, c: it.c, r: it.r }));
-    if (stage.c < COLS || stage.h) all.stage = { c: stage.c, h: stage.h };
+    if (stage.c < COLS || stage.h) all.stage = { c: stage.c, h: stage.h, s: stage.side };
     else delete all.stage;
     writeAll(all);
   };
@@ -260,6 +330,11 @@
   hint.hidden = true;
   hint.setAttribute('aria-live', 'polite');
   hint.textContent = 'Drag a card to move it, pull its corner to resize it, or press − to remove it.';
+  // Only shown while the keyboard picture is narrower than the page (then it can be pushed to a side).
+  const hintStage = Object.assign(document.createElement('span'), { className: 'wg-hint-stage', textContent: 'Drag the keyboard picture to the left or right to make room beside it.' });
+  hintStage.hidden = true;
+  hint.append(hintStage);
+  const syncHint = () => (hintStage.hidden = !(stage.c < COLS));
 
   // The tray of removed cards: one button per card, pressing it puts the card back. Only shown while editing and while a card is removed.
   const tray = document.createElement('div');
@@ -370,6 +445,7 @@
     g.el.before(hint);
     hint.after(tray);
     hint.hidden = false;
+    syncHint();
     refreshTray(g);
     for (const it of g.items) dress(it);
     if (stage.el) {
@@ -413,6 +489,11 @@
     }
     const rest = list.filter((it) => it !== self);
     if (!rest.length) return null;
+    const st = stage.el && stage.el.parentElement === g.el ? stage.el : null;
+    if (st && y >= st.offsetTop && y <= st.offsetTop + st.offsetHeight + GAP && (x < st.offsetLeft || x > st.offsetLeft + st.offsetWidth)) {
+      // the room beside the picture: the card goes in front of the others, and the grid puts it there when it fits (otherwise below)
+      return self && g.items.indexOf(self) < g.items.indexOf(rest[0]) ? null : rest[0];
+    }
     if (y > Math.max(...rest.map((it) => it.el.offsetTop + it.el.offsetHeight))) return rest[rest.length - 1]; // below everything: to the end
     if (y < Math.min(...rest.map((it) => it.el.offsetTop))) return rest[0];
     return null;
@@ -540,7 +621,7 @@
       gx: e.clientX - gr.left - el.offsetLeft,
       gy: e.clientY - gr.top - el.offsetTop,
       swapped: 0,
-      scroller: el.closest('.panels'),
+      scroller: el.closest('.panels, #maxRoot'), // the F75 pages scroll in .panels, the F75 Max / F75 HE screen in #maxRoot
       raf: 0,
       id: e.pointerId,
     };
@@ -625,9 +706,12 @@
     const cs = getComputedStyle(host);
     const fullW = host.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0); // its width at 12 columns
     const step = (fullW + gap) / COLS;
+    // How far the width changes for one px of the pointer: a centred picture grows on both sides (2), one pushed to the left edge grows to the
+    // right (1), one pushed to the right edge grows to the left (-1: its handle is on the bottom-left corner then).
+    const k = { center: 2, left: 1, right: -1 }[anchorOf()];
     busy = {
       kind: 'stage', it: stage, edge: oneColumn.matches ? 's' : edge, x0: e.clientX, y0: e.clientY, cx: e.clientX, cy: e.clientY,
-      w0: el.offsetWidth, h0: el.offsetHeight, auto: stageAuto(), fullW, gap, step, minW: STAGE_MIN_C * step - gap,
+      w0: el.offsetWidth, h0: el.offsetHeight, auto: stageAuto(), fullW, gap, step, k, minW: STAGE_MIN_C * step - gap,
       W: null, H: null, last: '', raf: 0, id: e.pointerId,
     };
     el.classList.add('wg-resizing');
@@ -637,37 +721,121 @@
     const h = clamp(Math.round(px / STAGE_STEP) * STAGE_STEP, STAGE_MIN_H, STAGE_MAX_H);
     return Math.abs(h - auto) <= STAGE_SNAP ? 0 : h;
   };
-  /** Sets the picture's size (columns, automatic-or-px height) and eases from the size it is drawn at now to the new one. */
-  function moveStage(c, h) {
+  /** Sets the picture's size (columns, automatic-or-px height) and side, and eases from the size and place it is drawn at now to the new ones.
+   *  `from` is the rectangle it was drawn at, when that is not where it is (it was being dragged). */
+  function moveStage(c, h, side = stage.side, from = null) {
     const el = stage.el;
     if (!el) return;
+    const g = grids.find((x) => x.el.getClientRects().length) || null;
+    const r0 = from || el.getBoundingClientRect();
     const w0 = el.offsetWidth;
     const h0 = el.offsetHeight;
-    for (const a of el.getAnimations()) if (a.id === 'wg-size') a.cancel();
+    const before = stage.side;
+    for (const a of el.getAnimations()) if (a.id === 'wg-size' || a.id === 'wg-move') a.cancel();
+    stage.sizeAnim = null;
+    stage.anim = false;
     el.style.width = ''; // back to the column rule in widgets.css
-    setStage(c, h);
+    const change = () => {
+      setStage(c, h, side);
+      placeStage();
+      syncHint();
+    };
+    if (g) flip(g, change); // the cards around it slide to where they go now
+    else change();
     const w1 = el.offsetWidth;
     const h1 = el.offsetHeight;
-    if (reduce.matches || (Math.abs(w1 - w0) < 1 && Math.abs(h1 - h0) < 1)) return;
-    el.animate([{ width: `${w0}px`, height: `${h0}px` }, { width: `${w1}px`, height: `${h1}px` }], { duration: 300, easing: EASE, id: 'wg-size' });
+    if (reduce.matches) return;
+    if (stage.side !== before || from) {
+      // it changed its side (or was let go somewhere else): it slides from where it was drawn
+      const r1 = el.getBoundingClientRect();
+      const dx = r0.left + r0.width / 2 - (r1.left + r1.width / 2);
+      const dy = r0.top + r0.height / 2 - (r1.top + r1.height / 2);
+      if (Math.abs(dx) >= 1.5 || Math.abs(dy) >= 1.5) el.animate({ translate: [`${dx}px ${dy}px`, '0px 0px'] }, { duration: 300, easing: EASE, id: 'wg-move' });
+    }
+    if (Math.abs(w1 - w0) < 1 && Math.abs(h1 - h0) < 1) return;
+    stage.anim = !!g && el.parentElement === g.el; // in the grid: the cards around it make room for the size it is going to
+    stage.th = h1;
+    const a = el.animate([{ width: `${w0}px`, height: `${h0}px` }, { width: `${w1}px`, height: `${h1}px` }], { duration: 300, easing: EASE, id: 'wg-size' });
+    stage.sizeAnim = a;
+    const done = () => {
+      if (stage.sizeAnim !== a) return; // a newer change took over
+      stage.sizeAnim = null;
+      stage.anim = false;
+      if (g) fit(g);
+    };
+    a.addEventListener('finish', done);
+    a.addEventListener('cancel', done);
   }
-  /** While the handle is held the picture is exactly as wide / tall as the pointer says (centred, so its width changes by twice the pointer's distance). */
+  /** While the handle is held the picture is exactly as wide / tall as the pointer says (a centred one grows on both sides, so its width changes
+   *  by twice the pointer's distance). Pushed to a side it is a card of the grid: the columns it takes follow in whole steps and the cards make room. */
   function stageFrame() {
     const d = busy;
     if (!d || d.kind !== 'stage') return;
     d.raf = 0;
     const el = stage.el;
+    const docked = el.hasAttribute('data-wdock');
+    let c = null;
     if (d.edge.includes('e')) {
-      d.W = clamp(d.w0 + 2 * (d.cx - d.x0), d.minW, d.fullW);
-      el.setAttribute('data-wsized', ''); // centres it (widgets.css); the inline width below beats the column rule
-      el.style.width = `${Math.round(d.W)}px`;
+      d.W = clamp(d.w0 + d.k * (d.cx - d.x0), d.minW, d.fullW);
+      if (docked) c = clamp(Math.round((d.W + d.gap) / d.step), STAGE_MIN_C, COLS - 1); // full width waits until the handle is let go (it leaves the grid then)
     }
-    if (d.edge.includes('s')) {
-      d.H = clamp(d.h0 + (d.cy - d.y0), STAGE_MIN_H, STAGE_MAX_H);
-      el.setAttribute('data-hsized', '');
-      el.style.height = `${Math.round(d.H)}px`;
-    }
+    if (d.edge.includes('s')) d.H = clamp(d.h0 + (d.cy - d.y0), STAGE_MIN_H, STAGE_MAX_H);
+    const change = () => {
+      if (d.edge.includes('e')) {
+        el.setAttribute('data-wsized', ''); // centres it (widgets.css); the inline width below beats the column rule
+        el.style.width = `${Math.round(d.W)}px`;
+        if (c != null && c !== stage.c) {
+          stage.c = c;
+          el.style.setProperty('--st-c', c);
+          el.style.gridColumn = `${stage.side === 'end' ? COLS - c + 1 : 1} / span ${c}`;
+        }
+      }
+      if (d.edge.includes('s')) {
+        el.setAttribute('data-hsized', '');
+        el.style.height = `${Math.round(d.H)}px`;
+      }
+    };
+    if (docked && editing) flip(editing, change);
+    else change();
   }
+
+  // ---- dragging the keyboard picture to the left or the right (only while it is narrower than the page)
+  function startStageDrag(p, e) {
+    const el = stage.el;
+    const box = el.parentElement; // the grid, or the page's column when the picture is above the cards
+    const cs = getComputedStyle(box);
+    const cr = box.getBoundingClientRect();
+    for (const a of el.getAnimations()) if (a.id === 'wg-size' || a.id === 'wg-move') a.cancel();
+    stage.sizeAnim = null;
+    stage.anim = false;
+    busy = {
+      kind: 'stagedrag', it: stage, x0: p.x, cx: e.clientX, cy: e.clientY, r0: el.getBoundingClientRect(),
+      left: cr.left + (parseFloat(cs.paddingLeft) || 0), right: cr.right - (parseFloat(cs.paddingRight) || 0), raf: 0, id: e.pointerId,
+    };
+    el.classList.add('wg-lift');
+    stageDragFrame();
+  }
+  /** The picture follows the pointer sideways, but never out of its row. */
+  function stageDragFrame() {
+    const d = busy;
+    if (!d || d.kind !== 'stagedrag') return;
+    d.raf = 0;
+    const dx = clamp(d.cx - d.x0, d.left - d.r0.left, d.right - d.r0.right);
+    stage.el.style.translate = `${dx}px 0px`;
+  }
+  /** Let go: it goes to the nearest of the three places (left edge, middle, right edge) from where it was dropped. */
+  function dropStage(d) {
+    const el = stage.el;
+    const r = el.getBoundingClientRect(); // as drawn now: moved and lifted
+    el.style.translate = '';
+    const half = ((stage.c / COLS) * (d.right - d.left)) / 2; // half the picture's width: how far its middle is from the edge when it sits there
+    const mid = d.left + (d.right - d.left) / 2;
+    const x = r.left + r.width / 2;
+    const near = [['left', d.left + half], ['center', mid], ['right', d.right - half]].sort((a, b) => Math.abs(a[1] - x) - Math.abs(b[1] - x))[0][0];
+    moveStage(stage.c, stage.h, sideAt(near), r);
+    el.focus({ preventScroll: true }); // moving it into (or out of) the grid took the focus with it
+  }
+
   /** The handle was let go: the picture eases into the nearest column count and height. */
   function settleStage(d) {
     const c = d.W == null ? stage.c : clamp(Math.round((d.W + d.gap) / d.step), STAGE_MIN_C, COLS);
@@ -682,6 +850,7 @@
       cancelAnimationFrame(d.raf); // the last move of the pointer has not been drawn yet: draw it, so the card settles from where the pointer is
       d.raf = 0;
       if (d.kind === 'size') sizeFrame();
+      else if (d.kind === 'stagedrag') stageDragFrame();
       else stageFrame();
     }
     busy = null;
@@ -693,6 +862,10 @@
       el.style.translate = '';
       el.classList.remove('wg-lift');
       if (from && !reduce.matches) el.animate({ translate: [from, '0px 0px'] }, { duration: 260, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)', id: 'wg-slide' });
+    } else if (d.kind === 'stagedrag') {
+      el.classList.remove('wg-lift');
+      if (commit && g) dropStage(d);
+      else el.style.translate = '';
     } else {
       el.classList.remove('wg-resizing');
       if (commit && g) {
@@ -714,6 +887,17 @@
       stage.el.focus({ preventScroll: true });
       startStageResize(e, sg.dataset.edge);
       try { sg.setPointerCapture(e.pointerId); } catch (_) { /* the pointer is already gone */ }
+      return;
+    }
+    const sb = e.target.closest('.stage.wg-stage');
+    if (sb) {
+      e.preventDefault();
+      sb.focus({ preventScroll: true });
+      if (stage.c < COLS && !oneColumn.matches) {
+        // a picture narrower than the page can be pushed to the left or the right
+        press = { it: stage, x: e.clientX, y: e.clientY, id: e.pointerId };
+        try { sb.setPointerCapture(e.pointerId); } catch (_) { /* the pointer is already gone */ }
+      }
       return;
     }
     const el = e.target.closest('.wgrid.is-editing > .wg');
@@ -740,7 +924,8 @@
       if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < DRAG_FROM) return;
       const p = press;
       press = null;
-      startDrag(p.it, e);
+      if (p.it === stage) startStageDrag(p, e);
+      else startDrag(p.it, e);
     }
     const d = busy;
     if (!d || e.pointerId !== d.id) return;
@@ -748,6 +933,7 @@
     d.cy = e.clientY;
     if (d.kind === 'size' && !d.raf) d.raf = raf(sizeFrame);
     else if (d.kind === 'stage' && !d.raf) d.raf = raf(stageFrame);
+    else if (d.kind === 'stagedrag' && !d.raf) d.raf = raf(stageDragFrame);
   });
   const release = (e) => {
     if (press && e.pointerId === press.id) press = null;
@@ -769,12 +955,26 @@
       end();
       return;
     }
+    if (stage.el && e.target === stage.el && !e.shiftKey && /^Arrow(Left|Right)$/.test(e.key)) {
+      e.preventDefault(); // Left / Right: the keyboard picture one place over (left edge, middle, right edge)
+      if (stage.c < COLS && !oneColumn.matches) {
+        const at = { left: -1, center: 0, right: 1 }[anchorOf()];
+        const to = clamp(at + (e.key === 'ArrowRight' ? 1 : -1), -1, 1);
+        if (to !== at) {
+          moveStage(stage.c, stage.h, sideAt(to < 0 ? 'left' : to > 0 ? 'right' : 'center'));
+          save(g);
+          stage.el.focus({ preventScroll: true }); // moving it into (or out of) the grid took the focus with it
+        }
+      }
+      return;
+    }
     if (stage.el && e.target === stage.el && e.shiftKey && /^Arrow(Left|Right|Up|Down)$/.test(e.key)) {
       e.preventDefault(); // Shift+arrows: the keyboard picture's width (columns) and height
       const dc = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
       const dh = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
       moveStage(clamp(stage.c + dc, STAGE_MIN_C, COLS), dh ? stageHeight(stage.el.offsetHeight + dh * ROW, stageAuto()) : stage.h);
       save(g);
+      stage.el.focus({ preventScroll: true }); // at full width the picture leaves the grid, which takes the focus with it
       return;
     }
     const el = e.target instanceof Element ? e.target.closest('.wgrid.is-editing > .wg') : null;
@@ -820,8 +1020,9 @@
       });
       for (const it of back) popIn(it);
       refreshTray(g);
-      moveStage(COLS, 0);
+      moveStage(COLS, 0, 'center');
       save(g);
+      stage.el.focus({ preventScroll: true });
     });
   }
   // A keyboard press on the "-" of a card (Enter or Space) arrives as a click with no pointer behind it; a mouse press was handled on pointerdown.
@@ -837,18 +1038,46 @@
     const on = grids.some((x) => x.el.getClientRects().length);
     if (editing && !editing.el.getClientRects().length) end();
     if (!editing && btnEdit) btnEdit.hidden = !on || preview;
+    placeStage(); // the picture joins the grid while its page is on screen, and goes back above the cards on the others
+  }
+
+  /** A grid that was thrown away with its page (the F75 Max / F75 HE screen is built again every time one of them takes the window). */
+  function drop(g) {
+    if (editing === g) end();
+    undockStage(); // the picture must not go down with the page it was moved into
+    g.ro.disconnect();
+    const i = grids.indexOf(g);
+    if (i > -1) grids.splice(i, 1);
+  }
+  /** Lets go of the grids that left the page and builds the ones that came. */
+  function scan() {
+    for (const g of grids.slice()) if (!g.el.isConnected) drop(g);
+    for (const el of document.querySelectorAll('[data-wgrid]')) if (!grids.some((g) => g.el === el)) grids.push(build(el));
+    sync();
+  }
+  /** Called by max-ui.js right before it takes its page down: editing ends and the keyboard picture goes home first, so it is not lost with the page. */
+  function letGo() {
+    if (editing) end();
+    undockStage();
   }
 
   // ------------------------------------------------------------------ start
   for (const el of document.querySelectorAll('[data-wgrid]')) grids.push(build(el));
   const savedStage = readAll().stage;
-  if (savedStage && typeof savedStage === 'object') setStage(savedStage.c, savedStage.h);
-  if (!grids.length) return;
+  if (savedStage && typeof savedStage === 'object') setStage(savedStage.c, savedStage.h, savedStage.s);
   const watch = new MutationObserver(sync);
   const panels = $('.panels');
   if (panels) watch.observe(panels, { attributes: true, attributeFilter: ['hidden'], subtree: true });
   const shell = $('.shell');
-  if (shell) watch.observe(shell, { attributes: true, attributeFilter: ['data-screen', 'data-family'] });
-  sync();
-  window.AulaWidgets = { grids, stage, begin, end, sync, fit };
+  if (shell) watch.observe(shell, { attributes: true, attributeFilter: ['data-screen', 'data-family', 'data-max-view'] });
+  // The F75 Max / F75 HE screen: its page is built into #maxRoot (and taken out again), and its sections switch by [hidden], like the panels.
+  const maxRoot = $('#maxRoot');
+  if (maxRoot) {
+    new MutationObserver(scan).observe(maxRoot, { childList: true });
+    watch.observe(maxRoot, { attributes: true, attributeFilter: ['hidden'], subtree: true });
+  }
+  scan(); // also finds a page that was built before this script ran
+  // A language that reads the other way round turns left and right about: the grid does it by itself, the handle's corner does not.
+  new MutationObserver(() => stage.el && stage.el.toggleAttribute('data-wflip', anchorOf() === 'right')).observe(document.documentElement, { attributes: true, attributeFilter: ['dir'] });
+  window.AulaWidgets = { grids, stage, begin, end, sync, fit, placeStage, scan, letGo };
 })();

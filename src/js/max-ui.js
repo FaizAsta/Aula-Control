@@ -457,6 +457,7 @@
     }
 
     function build() {
+      if (window.AulaWidgets && window.AulaWidgets.letGo) window.AulaWidgets.letGo(); // (as in unbuild: nothing may be left in the grid that is about to go)
       root.textContent = '';
       // same note row as the F75's experimental Keys page; the title row is gone (the tabs and the picture say where you are).
       // A model with no note (the F75 Max) has no row at all.
@@ -529,14 +530,20 @@
       if (window.AulaMusicFx && window.AulaMusicFx.attach) window.AulaMusicFx.attach(controlsGroup);
       if (window.AulaScreenFx && window.AulaScreenFx.attach) window.AulaScreenFx.attach(controlsGroup); // Screen sync (screen-fx.js) is the same kind of card
       if (window.AulaGifFx && window.AulaGifFx.attach) window.AulaGifFx.attach(controlsGroup); // and so is GIF lighting (gif-fx.js)
-      // On the F75 Max each column stacks its own cards: the effects with the "Custom GIF" card under them, and the lighting controls with the
-      // "Screen cover" card under them (max.css: mx-split-cover, mx-col). Every other keyboard has the two plain columns.
+      // The page is a grid of cards the person can arrange (Edit layout, widgets.js), the same 12 columns as the F75's Lighting page: the
+      // effects (7 columns) next to the lighting controls (5). The F75 Max has two more, the "Screen cover" card (5) under the controls and
+      // the "Custom GIF" card (7) under the effects; the grid packs them there by itself. Each keyboard keeps its own arrangement, because
+      // the F75 HE has fewer cards. The cards are in the order a narrow window shows them: effects, controls, Screen cover, Custom GIF.
+      const card = (node, id, wc, wmin, label) => {
+        node.classList.add('wg');
+        Object.assign(node.dataset, { wid: id, wc, wmin, wlabel: label }); // the label is named: the first heading of a card can be a panel put in front of it
+        return node;
+      };
       const lighting = el('div', { id: 'mxLighting' },
-        screenCard
-          ? el('div', { class: 'split mx-split-cover' },
-            el('div', { class: 'mx-col' }, effectsBlock, screenCard.gifNode),
-            el('div', { class: 'mx-col' }, controlsGroup, screenCard.coverNode))
-          : el('div', { class: 'split' }, effectsBlock, controlsGroup));
+        el('div', { class: 'split wgrid', 'data-wgrid': `lighting-${FAM.id}` },
+          card(effectsBlock, 'effects', 7, 5, 'Lighting effects'),
+          card(controlsGroup, 'controls', 5, 4, 'Lighting controls'),
+          ...(screenCard ? [card(screenCard.coverNode, 'cover', 5, 4, 'Screen cover'), card(screenCard.gifNode, 'gif', 7, 5, 'Custom GIF')] : [])));
 
       // ---- TFT Editor
       // The F75 Max's screen editor has a page of its own: the "TFT Editor" tab in the header, which is only there while an F75 Max is on screen.
@@ -1258,6 +1265,7 @@
       if (window.AulaMusicFx && window.AulaMusicFx.detach) window.AulaMusicFx.detach(); // its card goes back to the F75 page, not away with this one
       if (window.AulaScreenFx && window.AulaScreenFx.detach) window.AulaScreenFx.detach(); // and so does the Screen sync card
       if (window.AulaGifFx && window.AulaGifFx.detach) window.AulaGifFx.detach(); // and the GIF lighting card
+      if (window.AulaWidgets && window.AulaWidgets.letGo) window.AulaWidgets.letGo(); // Edit layout: the keyboard picture may sit in this page's grid, so it goes home first
       root.textContent = '';
       if (refs.settings) refs.settings.remove(); // the keyboard's section of Settings > Keyboard goes with it
       for (const k of Object.keys(refs)) delete refs[k];

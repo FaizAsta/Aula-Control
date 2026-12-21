@@ -123,11 +123,11 @@ test('Start opens the question when it is owed, and the devices when it is not',
   assert.match(home, /if \(name === 'style'\) openStyle\(\)/);
 });
 
-test('Continue applies and saves the answer first, then goes to the devices', () => {
+test('Continue applies and saves the answer first, then goes to the devices (or back to the app when Settings opened it)', () => {
   const fn = home.slice(home.indexOf('function confirmStyle()'));
   const body = fn.slice(0, fn.indexOf('\n  }\n'));
   assert.match(body, /A\.chooseStyle\(spPick, SPUI \? SPUI\.draft\(\) : null\)/, 'the style and the options shown under it');
-  assert.ok(body.indexOf('A.chooseStyle') < body.indexOf("go('devices')"));
+  assert.ok(body.indexOf('A.chooseStyle') < body.indexOf("go(again ? 'app' : 'devices')"));
   assert.match(body, /spDone/, 'a double click cannot answer twice');
   assert.match(home, /getElementById\('spGo'\)|\$\('#spGo'\)\.addEventListener\('click', confirmStyle\)/);
 });
@@ -140,9 +140,9 @@ test('picking a card changes nothing until Continue', () => {
   assert.doesNotMatch(mark, /chooseStyle|setStyle|savePrefs/);
 });
 
-test('Escape goes back to Start and is not an answer; the arrows and Enter work from the question only', () => {
+test('Escape goes back to Start (to the app when Settings opened it) and is not an answer; the arrows and Enter work from the question only', () => {
   const k = home.slice(home.indexOf("screen === 'style' && !document.querySelector"));
-  assert.match(k, /e\.key === 'Escape'\)\s*\{\s*go\('home'\)/);
+  assert.match(k, /e\.key === 'Escape'\)\s*\{\s*go\(styleAgain \? 'app' : 'home'\)/);
   assert.match(k, /markStyle\(SP\.step\(spPick/);
   assert.match(k, /e\.key === 'Enter'/);
   assert.match(k, /closest\('\.scr-style'\)/, 'Enter on Back, Support or Update does not answer');
@@ -192,4 +192,40 @@ test('the screenshot tools skip the question by default and make its card pictur
   const shots = read('scripts', 'screenshots.js');
   assert.match(shots, /'ui-previews'\(\)/);
   assert.match(shots, /src', 'img', 'ui'/);
+});
+
+// ------------------------------------------------------------------------------------------------ again, from Settings
+
+test('Settings, Theme has a Customisation screen button, right under the UI choice', () => {
+  const theme = html.slice(html.indexOf('id="setpage-theme"'), html.indexOf('id="setpage-debug"'));
+  assert.match(theme, /<div class="srow" id="styleAgainRow">/);
+  assert.match(theme, /<button class="btn small" id="styleAgain" type="button">Open<\/button>/);
+  assert.match(theme, /<b>Customisation screen<\/b>/);
+  assert.ok(theme.indexOf('id="segStyle"') < theme.indexOf('id="styleAgainRow"'), 'right after the UI row');
+  assert.ok(theme.indexOf('id="styleAgainRow"') < theme.indexOf('id="blurRow"'), 'and before the options of the style');
+});
+
+test('the button opens the question from the app only, and the question remembers where it came from', () => {
+  assert.match(home, /let styleAgain = false;/);
+  const click = home.slice(home.indexOf("againBtn.addEventListener('click'"));
+  const body = click.slice(0, click.indexOf('\n    });'));
+  assert.match(body, /screen !== 'app'\) return/, 'only from the app');
+  assert.ok(body.indexOf('styleAgain = true') > 0 && body.indexOf('styleAgain = true') < body.indexOf("go('style')"), 'marked before the screen changes');
+});
+
+test('the question that was opened from Settings ends in the app, whichever way it is left', () => {
+  assert.match(home, /const again = styleAgain;[\s\S]*?go\(again \? 'app' : 'devices'\)/, 'Continue');
+  assert.match(home, /const backFromDevices = \(\) => \(demoView \? showDemos\(false\) : go\(entered \? 'app' : 'home'\)\)/, 'Back (the app has been entered)');
+  assert.match(home, /e\.key === 'Escape'\) \{\s*go\(styleAgain \? 'app' : 'home'\)/, 'Escape');
+  assert.match(home, /if \(left === 'style' && name !== 'style'\) styleAgain = false;/, 'and it is a first-run question again the next time Start is pressed');
+});
+
+test('opening it again does not change who is asked: styleAsked is never touched by the button', () => {
+  const click = home.slice(home.indexOf("againBtn.addEventListener('click'"));
+  const body = click.slice(0, click.indexOf('\n    });'));
+  assert.doesNotMatch(body, /styleAsked|chooseStyle|setStyle|savePrefs/);
+});
+
+test('the row is hidden when there is no Liquid glass to choose', () => {
+  assert.match(home, /if \(againRow && !\(SP && SPUI && window\.AulaGlass\)\) againRow\.hidden = true/);
 });
