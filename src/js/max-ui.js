@@ -503,16 +503,17 @@
       refs.swatches.append(el('button', { class: 'swatch rainbow', type: 'button', role: 'radio', 'aria-checked': 'false', 'data-hex': 'rainbow', title: 'Multicolour', 'aria-label': 'Multicolour', onclick: () => max.setLighting({ colorful: true }) }));
       refs.applyL = el('button', { class: 'btn primary', type: 'button', id: 'mxApplyL', onclick: () => applyLighting() }, el('span', { class: 'lbl', text: 'Apply to keyboard' }));
 
-      const effectsBlock = el('div', { class: 'block' },
+      const effectHead = el('div', { class: 'block' },
         el('div', { class: 'eff-top' },
           el('div', { class: 'block-head' }, el('h2', { text: 'Effect' }), el('span', { class: 'val', id: 'mxEffName' })),
           el('p', { class: 'eff-desc', id: 'mxEffDesc' }),
-          el('div', { class: 'eff-chips', id: 'mxEffChips' })),
+          el('div', { class: 'eff-chips', id: 'mxEffChips' })));
+      const effectsBlock = el('div', { class: 'block' },
         refs.effects,
         el('p', { class: 'note', id: 'mxEffNote' }));
       // The Stock / Custom switch goes right above the small effect pictures, and the custom pictures under them (custom-fx.js)
       if (window.AulaCustomFx) window.AulaCustomFx.mount(refs.effects);
-      const controlsGroup = el('div', { class: 'group' },
+      const fields = [
         el('div', { class: 'field', id: 'mxBrightField' },
           el('div', { class: 'field-head' }, el('h3', {}, ico('bright'), 'Brightness'), el('span', { class: 'fh-right' }, meter('mxMeterBright', BL), el('span', { class: 'val', id: 'mxValBright' }))),
           el('div', { class: 'range-wrap' }, refs.bright, el('div', { class: 'range-ends', 'aria-hidden': 'true' }, el('span', { text: 'Min' }), el('span', { text: 'Max' })))),
@@ -525,24 +526,31 @@
           refs.swatches,
           refs.light.node,
           el('p', { class: 'hint', id: 'mxColourHint' })),
-        el('div', { class: 'field', id: 'mxApplyField' }, el('div', { class: 'btn-row first' }, refs.applyL)));
-      // Music rhythm (music-fx.js) is one more card at the top of this column while it is chosen; the stock cards and Apply give way (music-fx.css)
-      if (window.AulaMusicFx && window.AulaMusicFx.attach) window.AulaMusicFx.attach(controlsGroup);
-      if (window.AulaScreenFx && window.AulaScreenFx.attach) window.AulaScreenFx.attach(controlsGroup); // Screen sync (screen-fx.js) is the same kind of card
-      if (window.AulaGifFx && window.AulaGifFx.attach) window.AulaGifFx.attach(controlsGroup); // and so is GIF lighting (gif-fx.js)
+        el('div', { class: 'field', id: 'mxApplyField' }, el('div', { class: 'btn-row first' }, refs.applyL))];
+      // One card for each control, as on the F75's Lighting page, so each can be moved, resized or removed on its own
+      const [brightCard, speedCard, dirCard, colourCard, applyCard] = fields.map((f) => el('div', { class: 'group' }, f));
+      // Music rhythm (music-fx.js) is one more panel at the top of the Brightness card while it is chosen; the stock cards and Apply give way (music-fx.css)
+      if (window.AulaMusicFx && window.AulaMusicFx.attach) window.AulaMusicFx.attach(brightCard);
+      if (window.AulaScreenFx && window.AulaScreenFx.attach) window.AulaScreenFx.attach(brightCard); // Screen sync (screen-fx.js) is the same kind of card
+      if (window.AulaGifFx && window.AulaGifFx.attach) window.AulaGifFx.attach(brightCard); // and so is GIF lighting (gif-fx.js)
       // The page is a grid of cards the person can arrange (Edit layout, widgets.js), the same 12 columns as the F75's Lighting page: the
-      // effects (7 columns) next to the lighting controls (5). The F75 Max has two more, the "Screen cover" card (5) under the controls and
-      // the "Custom GIF" card (7) under the effects; the grid packs them there by itself. Each keyboard keeps its own arrangement, because
-      // the F75 HE has fewer cards. The cards are in the order a narrow window shows them: effects, controls, Screen cover, Custom GIF.
+      // effect description and effects (7 columns) next to the controls (5); the F75 Max also has "Screen cover" and "Custom GIF".
+      // Each keyboard keeps its own arrangement. The cards are built in the order a narrow window shows them.
       const card = (node, id, wc, wmin, label) => {
         node.classList.add('wg');
         Object.assign(node.dataset, { wid: id, wc, wmin, wlabel: label }); // the label is named: the first heading of a card can be a panel put in front of it
         return node;
       };
+      effectHead.dataset.wlike = 'effects'; // a saved arrangement: the new card takes the effects card's width
       const lighting = el('div', { id: 'mxLighting' },
         el('div', { class: 'split wgrid', 'data-wgrid': `lighting-${FAM.id}` },
+          card(effectHead, 'effhead', 7, 4, 'Effect description'),
           card(effectsBlock, 'effects', 7, 5, 'Lighting effects'),
-          card(controlsGroup, 'controls', 5, 4, 'Lighting controls'),
+          card(brightCard, 'bright', 5, 3, 'Brightness'),
+          card(speedCard, 'speed', 5, 4, 'Speed'),
+          card(dirCard, 'dir', 5, 4, 'Direction'),
+          card(colourCard, 'color', 5, 4, 'Colour'),
+          card(applyCard, 'apply', 5, 3, 'Apply to keyboard'),
           ...(screenCard ? [card(screenCard.coverNode, 'cover', 5, 4, 'Screen cover'), card(screenCard.gifNode, 'gif', 7, 5, 'Custom GIF')] : [])));
 
       // ---- TFT Editor

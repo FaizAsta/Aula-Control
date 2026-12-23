@@ -114,7 +114,7 @@ test('the F75 page gets the switch above its effects grid, the custom pictures u
 test('the F75 Max / HE page mounts its own grid right after it builds the Effect block', () => {
   const i = maxUi.indexOf("el('p', { class: 'note', id: 'mxEffNote' })");
   const j = maxUi.indexOf('window.AulaCustomFx.mount(refs.effects)');
-  const k = maxUi.indexOf('const controlsGroup');
+  const k = maxUi.indexOf('const fields = [');
   assert.ok(i > 0 && j > i && j < k, 'mounted between the Effect block and the lighting controls');
 });
 

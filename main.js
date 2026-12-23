@@ -44,9 +44,9 @@ const TRAY_ICON = path.join(__dirname, 'assets', 'tray.png');
 // stayed transparent. So there the app starts itself again once with --no-sandbox as a real argument (see appimage-sandbox.js).
 const relaunchingWithoutSandbox = appImageSandbox.shouldRelaunchWithoutSandbox({ platform: process.platform, env: process.env, argv: process.argv });
 if (relaunchingWithoutSandbox) {
-  process.env[appImageSandbox.GUARD] = '1';
-  app.relaunch({ execPath: process.env.APPIMAGE, args: appImageSandbox.relaunchArgs(process.argv) });
-  app.exit(0);
+  const started = appImageSandbox.relaunchWithoutSandbox({ env: process.env, argv: process.argv });
+  if (!started) console.error('Aula Control could not restart itself. Start the AppImage with --no-sandbox.');
+  app.exit(started ? 0 : 1);
 }
 if (process.platform === 'linux' && process.env.APPIMAGE) app.commandLine.appendSwitch('no-sandbox');
 

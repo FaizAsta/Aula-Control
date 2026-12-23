@@ -335,7 +335,7 @@ test('the stylesheet puts the stock cards away only while the card is showing, a
   assert.match(css, /#mxApplyField/);
   assert.doesNotMatch(read('src/js/app.js'), /gifPanel|is-giffx|AulaGifFx/, 'app.js has no hook');
   const ui = read('src/js/max-ui.js');
-  assert.match(ui, /AulaGifFx\.attach\(controlsGroup\)/);
+  assert.match(ui, /AulaGifFx\.attach\(brightCard\)/);
   assert.match(ui, /AulaGifFx\.detach\(\)/);
   assert.match(ui, /AulaGifFx\.paint\(\)/);
   // each of the three live effects ends the others

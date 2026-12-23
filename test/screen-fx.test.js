@@ -271,7 +271,7 @@ test('the stylesheet puts the stock cards away only while the card is showing, a
   assert.match(css, /#mxApplyField/);
   assert.doesNotMatch(read('src/js/app.js'), /screenPanel|is-screenfx|AulaScreenFx/, 'app.js has no hook');
   const ui = read('src/js/max-ui.js');
-  assert.match(ui, /AulaScreenFx\.attach\(controlsGroup\)/);
+  assert.match(ui, /AulaScreenFx\.attach\(brightCard\)/);
   assert.match(ui, /AulaScreenFx\.detach\(\)/);
   assert.match(ui, /AulaScreenFx\.paint\(\)/);
   assert.match(read('src/js/custom-fx.js'), /picked: \(\) => picked/);

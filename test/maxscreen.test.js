@@ -706,7 +706,7 @@ test('both screen cards are on the Lighting page, each under the column it belon
   // Lighting: a grid of cards (Edit layout). Effects (7 columns) and controls (5) first; the F75 Max adds the Screen cover card (5, so it packs under the
   // controls) and the Custom GIF card (7, under the effects). Every other keyboard has the two cards only.
   assert.match(ui, /el\('div', \{ class: 'split wgrid', 'data-wgrid': `lighting-\$\{FAM\.id\}` \}/);
-  assert.match(ui, /card\(effectsBlock, 'effects', 7, 5, 'Lighting effects'\),\s*card\(controlsGroup, 'controls', 5, 4, 'Lighting controls'\),/);
+  assert.match(ui, /card\(effectHead, 'effhead',[^\n]*\s*card\(effectsBlock, 'effects',[^\n]*\s*card\(brightCard, 'bright',/);
   assert.match(ui, /\.\.\.\(screenCard \? \[card\(screenCard\.coverNode, 'cover', 5, 4, 'Screen cover'\), card\(screenCard\.gifNode, 'gif', 7, 5, 'Custom GIF'\)\] : \[\]\)/, 'only the F75 Max has the screen cards');
   assert.doesNotMatch(ui, /mx-col|mx-split-cover/, 'the two stacked columns are gone: the grid packs the cards');
   const lightingSrc = ui.slice(ui.indexOf("const lighting = el('div', { id: 'mxLighting' }"), ui.indexOf('// ---- TFT Editor'));
@@ -719,7 +719,7 @@ test('both screen cards are on the Lighting page, each under the column it belon
 
   // the grid packs each card under what is above it on a wide window; on a narrow one the cards follow the order they are built in: effects, controls, cover, GIF
   assert.doesNotMatch(css, /\.mx-col/, 'no stacked columns any more');
-  assert.ok(ui.indexOf("card(controlsGroup, 'controls'") < ui.indexOf("card(screenCard.coverNode, 'cover'") && ui.indexOf("card(screenCard.coverNode, 'cover'") < ui.indexOf("card(screenCard.gifNode, 'gif'"), 'built in the narrow-window order');
+  assert.ok(ui.indexOf("card(applyCard, 'apply'") < ui.indexOf("card(screenCard.coverNode, 'cover'") && ui.indexOf("card(screenCard.coverNode, 'cover'") < ui.indexOf("card(screenCard.gifNode, 'gif'"), 'built in the narrow-window order');
   assert.match(css, /#mxCoverCard \.exp-badge, #mxGifCard \.exp-badge/, 'the Custom GIF card keeps its Experimental pill style');
 });
 

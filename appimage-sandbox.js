@@ -16,7 +16,7 @@
  * argument. Where the stronger check passes the sandbox keeps working as before and nothing is restarted.
  */
 
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 
 const FLAG = '--no-sandbox';
 // Set on the restart, so a launcher that drops the argument can never make the app restart itself again and again.
@@ -52,4 +52,24 @@ function relaunchArgs(argv) {
   return [...(argv || []).slice(1), FLAG];
 }
 
-module.exports = { FLAG, GUARD, mountNamespaceWorks, shouldRelaunchWithoutSandbox, relaunchArgs };
+/**
+ * Starts the AppImage again with --no-sandbox, on its own, so it lives on when this process exits. True when it was started.
+ *
+ * This must not use Electron's own relaunch (GitHub issue #6): its helper process runs with "no new privileges", everything it
+ * starts inherits that, and the setuid fusermount3 the AppImage needs to mount itself is then refused, so the new app never opens.
+ * A process started by Node's spawn keeps the privileges of the app.
+ *
+ * `run` is spawn (a parameter only so a test can stand in for it).
+ */
+function relaunchWithoutSandbox({ env, argv, run = spawn }) {
+  try {
+    const child = run(env.APPIMAGE, relaunchArgs(argv), { detached: true, stdio: 'ignore', env: { ...env, [GUARD]: '1' } });
+    child.on('error', () => {}); // a failed start has no pid, which is what the answer below goes by
+    child.unref();
+    return !!child.pid;
+  } catch (_) {
+    return false;
+  }
+}
+
+module.exports = { FLAG, GUARD, mountNamespaceWorks, shouldRelaunchWithoutSandbox, relaunchArgs, relaunchWithoutSandbox };

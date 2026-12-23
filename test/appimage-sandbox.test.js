@@ -11,6 +11,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
+const { spawnSync } = require('node:child_process');
 const S = require('../appimage-sandbox');
 
 const root = path.join(__dirname, '..');
@@ -76,19 +78,55 @@ test('the restarted app does not restart again (argument present, so no loop)', 
   assert.equal(ask({ argv: [...ARGV, ...again] }), false);
 });
 
+// ---- how the restart is started (GitHub issue #6) ------------------------------------------------------------------------------
+
+const fakeChild = (pid) => ({ pid, on() {}, unref() { this.unreffed = true; } });
+
+test('the restart runs the AppImage file itself, detached, with the arguments and the once-only mark', () => {
+  const env = { APPIMAGE, HOME: '/home/me' };
+  const child = fakeChild(123);
+  let seen;
+  const ok = S.relaunchWithoutSandbox({ env, argv: [...ARGV, '--hidden'], run: (cmd, args, opts) => { seen = { cmd, args, opts }; return child; } });
+  assert.equal(ok, true);
+  assert.equal(seen.cmd, APPIMAGE);
+  assert.deepEqual(seen.args, ['--hidden', '--no-sandbox']);
+  assert.deepEqual(seen.opts, { detached: true, stdio: 'ignore', env: { ...env, [S.GUARD]: '1' } });
+  assert.equal(child.unreffed, true);
+});
+
+test('a restart that could not be started says so', () => {
+  const go = (run) => S.relaunchWithoutSandbox({ env: { APPIMAGE }, argv: ARGV, run });
+  assert.equal(go(() => fakeChild(undefined)), false);
+  assert.equal(go(() => { throw new Error('boom'); }), false);
+});
+
+test('the restarted program outlives the app and may still gain privileges (fusermount3 needs that)', { skip: process.platform !== 'linux' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aula-relaunch-'));
+  const out = path.join(dir, 'out');
+  const fake = path.join(dir, 'Fake.AppImage');
+  fs.writeFileSync(fake, `#!/bin/sh\nsleep 0.3\n{ grep NoNewPrivs /proc/self/status; echo "$* $${S.GUARD}"; } > "${out}.part"\nmv "${out}.part" "${out}"\n`, { mode: 0o755 });
+  // A process of its own stands in for the app: it starts the restart and exits at once, like main.js does.
+  const app = `require(${JSON.stringify(path.join(root, 'appimage-sandbox.js'))}).relaunchWithoutSandbox({ env: { ...process.env, APPIMAGE: ${JSON.stringify(fake)} }, argv: ['app', '--hidden'] }); process.exit(0);`;
+  assert.equal(spawnSync(process.execPath, ['-e', app]).status, 0);
+  for (let i = 0; i < 100 && !fs.existsSync(out); i++) await new Promise((r) => setTimeout(r, 50));
+  const mine = /NoNewPrivs:.*/.exec(fs.readFileSync('/proc/self/status', 'utf8'))[0];
+  assert.equal(fs.readFileSync(out, 'utf8'), `${mine}\n--hidden --no-sandbox 1\n`);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 // ---- main.js and package.json ----------------------------------------------------------------------------------------------
 
 test('main.js restarts the AppImage through the AppImage file itself, before the sandbox switch and before the single-instance lock', () => {
   const main = read('main.js');
   const req = main.indexOf("require('./appimage-sandbox')");
   const decide = main.indexOf('appImageSandbox.shouldRelaunchWithoutSandbox(');
-  const relaunch = main.indexOf('app.relaunch({ execPath: process.env.APPIMAGE, args: appImageSandbox.relaunchArgs(process.argv) })');
-  const exit = main.indexOf('app.exit(0)', relaunch);
+  const relaunch = main.indexOf('appImageSandbox.relaunchWithoutSandbox({ env: process.env, argv: process.argv })');
+  const exit = main.indexOf('app.exit(started ? 0 : 1)', relaunch);
   const sw = main.indexOf("app.commandLine.appendSwitch('no-sandbox')");
   const lock = main.indexOf('app.requestSingleInstanceLock()');
   for (const [name, at] of Object.entries({ req, decide, relaunch, exit, sw, lock })) assert.ok(at > 0, `${name} is in main.js`);
   assert.ok(req < decide && decide < relaunch && relaunch < exit && exit < sw && sw < lock, 'the order is: decide, restart, exit, then the usual start-up');
-  assert.match(main, /process\.env\[appImageSandbox\.GUARD\] = '1';/, 'the restart is marked, so it can never loop');
+  assert.doesNotMatch(main, /app\.relaunch\(/, 'Electron\'s relaunch cannot start an AppImage (issue #6)');
   assert.match(main, /const gotLock = !relaunchingWithoutSandbox && app\.requestSingleInstanceLock\(\);/, 'the instance that is leaving does not take the lock or start up');
   assert.match(main, /if \(gotLock\) app\.whenReady\(\)/, 'no lock, no window');
 });

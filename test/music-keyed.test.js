@@ -718,7 +718,7 @@ test('the music-fx stylesheet hides the Max / HE cards and Apply while the card 
   for (const id of ['mxBrightField', 'mxSpeedField', 'mxDirField', 'mxColourField', 'mxApplyField']) assert.match(css, new RegExp(`#${id}`));
   const ui = read('src/js/max-ui.js');
   assert.match(ui, /id: 'mxApplyField'/);
-  assert.match(ui, /AulaMusicFx\.attach\(controlsGroup\)/);
+  assert.match(ui, /AulaMusicFx\.attach\(brightCard\)/);
   assert.match(ui, /AulaMusicFx\.detach\(\)/);
   assert.match(ui, /AulaMusicFx\.paint\(\)/);
 });

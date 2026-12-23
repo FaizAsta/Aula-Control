@@ -201,10 +201,10 @@ test('the F75 Max and F75 HE Lighting page is a grid of cards too, one saved lay
   assert.match(ui, /node\.classList\.add\('wg'\)/);
   assert.match(ui, /Object\.assign\(node\.dataset, \{ wid: id, wc, wmin, wlabel: label \}\)/, 'every card has a name, a width, a narrowest width and a label');
   const cards = [...ui.matchAll(/card\((?:screenCard\.)?(\w+), '(\w+)', (\d+), (\d+), '([^']+)'\)/g)];
-  assert.deepEqual(cards.map((m) => m[2]), ['effects', 'controls', 'cover', 'gif']);
+  assert.deepEqual(cards.map((m) => m[2]), ['effhead', 'effects', 'bright', 'speed', 'dir', 'color', 'apply', 'cover', 'gif']);
   for (const [, , id, wc, wmin] of cards) assert.ok(+wmin >= 1 && +wmin <= +wc && +wc <= 12, `${id}: widths`);
   // the cards the fx panels and the Max screen file hand out are still groups with a .field inside (widgets.css hides a card with no visible .field)
-  assert.match(ui, /const controlsGroup = el\('div', \{ class: 'group' \}/);
+  assert.match(ui, /fields\.map\(\(f\) => el\('div', \{ class: 'group' \}, f\)\)/);
   assert.match(ui, /const effectsBlock = el\('div', \{ class: 'block' \}/);
 });
 
@@ -226,10 +226,9 @@ test('widgets.js finds the grids of the F75 Max / F75 HE page when it is built a
   for (const m of ui.matchAll(/window\.AulaWidgets\.letGo\(\);[^\n]*\n\s*root\.textContent = '';/g)) assert.ok(m[0]);
 });
 
-test('the effect header keeps its space on the F75 Max / F75 HE page, where it is part of the effects card', () => {
+test('an effect header in a card of its own has no space under it, on every keyboard', () => {
   const css = src('css', 'widgets.css');
-  assert.match(css, /\.wgrid\[data-wgrid="lighting"\] > \.block\.wg > \.eff-top \{ margin-bottom: 0; \}/);
-  assert.doesNotMatch(css.replace(/\/\*[\s\S]*?\*\//g, ''), /\.wgrid > \.block\.wg > \.eff-top/);
+  assert.match(css, /\.wgrid > \.block\.wg > \.eff-top:only-child \{ margin-bottom: 0; \}/);
 });
 
 test('the names of the new cards are translated into Russian and Arabic', () => {

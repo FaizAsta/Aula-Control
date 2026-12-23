@@ -22,7 +22,9 @@
 .wgrid > .block.wg { border-radius: var(--r-group); }
 /* the space under a card is the card's own margin now. Only on the F75's page, where the effect description is a card of its own; on the F75 Max / F75 HE
    page (grids "lighting-max", "lighting-he") it heads the effects card and keeps the space between it and the pictures. */
-.wgrid[data-wgrid="lighting"] > .block.wg > .eff-top { margin-bottom: 0; }
+.wgrid > .block.wg > .eff-top:only-child { margin-bottom: 0; }
+/* F75 Max / HE: Music, Screen sync and GIF lighting live in the Brightness card; the stock control cards give way to them. */
+.wgrid:has(> .group:is(.is-music, .is-screenfx, .is-giffx)) > .group.wg:is([data-wid="speed"], [data-wid="dir"], [data-wid="color"], [data-wid="apply"]) { display: none; }
 
 /* A card with nothing to show (every control in it is hidden for this effect) is not drawn at all. */
 .wgrid > .group.wg:not(:has(> .field:not([hidden]))) { display: none; }
