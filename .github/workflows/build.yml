@@ -259,8 +259,7 @@ jobs:
           done
           [ -n "$ZIP" ] || { echo "No zip: building main as it is."; exit 0; }
           echo "Checking $ZIP"
-          # Git Bash on the Windows runner has no unzip; 7-Zip is preinstalled there.
-          7z x -y -bso0 -bsp0 "-o_zip" "$ZIP"
+          unzip -q "$ZIP" -d _zip
           PKG=$(find _zip -maxdepth 2 -name package.json | head -n 1)
           [ -n "$PKG" ] || { echo "There is no package.json in $ZIP."; exit 1; }
           rm -rf rust
@@ -277,7 +276,7 @@ jobs:
           rustup component add rustfmt clippy
           cargo fmt --all -- --check || echo "::warning::cargo fmt would change some files."
           cargo clippy --workspace --all-targets
-          cargo test --workspace
+          cargo test --workspace --no-fail-fast
           cargo build --release
           mkdir -p ../rust-out
           cp target/release/aula-control-rust.exe ../rust-out/Aula-Control-Rust-Portable.exe
