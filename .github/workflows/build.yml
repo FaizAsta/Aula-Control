@@ -259,7 +259,7 @@ jobs:
           done
           [ -n "$ZIP" ] || { echo "No zip: building main as it is."; exit 0; }
           echo "Checking $ZIP"
-          unzip -q "$ZIP" -d _zip
+          powershell -NoProfile -Command "Expand-Archive -LiteralPath '$ZIP' -DestinationPath _zip -Force"
           PKG=$(find _zip -maxdepth 2 -name package.json | head -n 1)
           [ -n "$PKG" ] || { echo "There is no package.json in $ZIP."; exit 1; }
           rm -rf rust
