@@ -1,10 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod boards;
+mod gif;
 mod glass;
 mod i18n;
 mod i18n_ru;
 mod link;
+mod preview;
 mod settings;
 
 use boards::{BOARDS, Board, Effect};
@@ -108,6 +110,57 @@ fn visuals(p: Pal, dark: bool) -> egui::Visuals {
     v
 }
 
+// Motion, after classic-motion.css. Springs are (natural frequency, damping ratio), fitted to its curves.
+
+/// A damped spring kept per id: returns position and speed.
+fn spring(ctx: &egui::Context, id: egui::Id, from: f32, to: f32, w: f32, z: f32) -> (f32, f32) {
+    let now = ctx.input(|i| i.time);
+    let (mut x, mut v, last) = ctx.data(|d| d.get_temp::<(f32, f32, f64)>(id)).unwrap_or((from, 0.0, now));
+    // After resting, the first step is one frame, not the whole idle time.
+    let mut dt = (now - last).min(if v == 0.0 { 1.0 / 60.0 } else { 0.05 }) as f32;
+    while dt > 0.0 {
+        let h = dt.min(0.004);
+        v += (w * w * (to - x) - 2.0 * z * w * v) * h;
+        x += v * h;
+        dt -= h;
+    }
+    if (to - x).abs() < 0.002 && v.abs() < 0.02 {
+        (x, v) = (to, 0.0);
+    } else {
+        ctx.request_repaint();
+    }
+    ctx.data_mut(|d| d.insert_temp(id, (x, v, now)));
+    (x, v)
+}
+
+/// The selection highlight: springs to cell `index`, stretching along the way and squashing across.
+fn glide(ctx: &egui::Context, id: egui::Id, index: usize, first: Rect, step: f32) -> Rect {
+    let (at, v) = spring(ctx, id, index as f32, index as f32, 12.5, 0.85);
+    let s = (v.abs() / 8.0).min(1.0);
+    let r = first.translate(vec2(at * step, 0.0));
+    Rect::from_center_size(r.center(), vec2(r.width() * (1.0 + 0.25 * s), r.height() * (1.0 - 0.14 * s)))
+}
+
+/// A page slides in from the side it lies on (`cmPage`).
+fn turn(ui: &mut egui::Ui, id: &str, index: usize, add: impl FnOnce(&mut egui::Ui)) {
+    let id = egui::Id::new(id);
+    let now = ui.input(|i| i.time);
+    let (mut last, mut start, mut dir) = ui.data(|d| d.get_temp::<(usize, f64, f32)>(id)).unwrap_or((index, -10.0, 1.0));
+    if last != index {
+        dir = if index > last { 1.0 } else { -1.0 };
+        (last, start) = (index, now);
+    }
+    ui.data_mut(|d| d.insert_temp(id, (last, start, dir)));
+    let t = (now - start) as f32;
+    let mut dx = 0.0;
+    if t < 0.6 {
+        dx = dir * 48.0 * (1.0 + 12.8 * t) * (-12.8 * t).exp();
+        ui.ctx().request_repaint();
+    }
+    let rect = ui.available_rect_before_wrap().translate(vec2(dx, 0.0));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), add);
+}
+
 /// A rounded, slightly see-through group like `.group` in the current app
 /// (a glass surface when Liquid glass is on).
 fn group(ui: &mut egui::Ui, p: Pal, add: impl FnOnce(&mut egui::Ui)) {
@@ -138,36 +191,227 @@ fn card(ui: &mut egui::Ui, p: Pal, title: &str, add: impl FnOnce(&mut egui::Ui))
     });
 }
 
-/// The rounded track with a highlighted choice (segmented controls). Drawn by hand so it
-/// keeps its size and order, even inside a right-aligned row.
+/// Segmented control, as `.seg` in app.css: equal cells, a sliding highlight, never wider
+/// than its own size (even inside a right-aligned row).
 fn pills(ui: &mut egui::Ui, p: Pal, current: &mut usize, items: &[(usize, &str)]) {
     let font = FontId::proportional(13.0);
-    let widths: Vec<f32> = items
+    let widest = items
         .iter()
-        .map(|(_, label)| ui.painter().layout_no_wrap(tr(label).to_owned(), font.clone(), p.text).size().x + 28.0)
-        .collect();
-    let gaps = 2.0 * items.len().saturating_sub(1) as f32;
-    let total = widths.iter().sum::<f32>() + gaps + 8.0;
-    let (rect, _) = ui.allocate_exact_size(vec2(total, 38.0), Sense::hover());
-    glass::plate(ui.painter(), rect, 19, p.soft);
-    let mut x = rect.left() + 4.0;
-    for ((id, label), width) in items.iter().zip(&widths) {
-        let r = Rect::from_min_size(pos2(x, rect.top() + 4.0), vec2(*width, 30.0));
-        x += width + 2.0;
-        let on = *current == *id;
+        .map(|(_, l)| ui.painter().layout_no_wrap(tr(l).to_owned(), font.clone(), p.text).size().x)
+        .fold(0.0, f32::max);
+    let n = items.len() as f32;
+    // `.seg-theme` is 252 wide.
+    let min = if matches!(items[0].1, "Dark" | "Classic") { 252.0 } else { 0.0 };
+    let total = (n * (widest + 24.0) + 4.0 * (n - 1.0) + 8.0).max(min);
+    let cell = (total - 8.0 - 4.0 * (n - 1.0)) / n;
+    let (rect, _) = ui.allocate_exact_size(vec2(total, 42.0), Sense::hover());
+    ui.painter().rect(rect, CornerRadius::same(13), p.bg, Stroke::new(1.0, p.line), egui::StrokeKind::Inside);
+    let at = |i: f32| Rect::from_min_size(rect.min + vec2(4.0 + i * (cell + 4.0), 4.0), vec2(cell, 34.0));
+    let chosen = items.iter().position(|(id, _)| id == current);
+    if let Some(i) = chosen {
+        let lit = glide(ui.ctx(), ui.id().with(("seg_at", items[0].1)), i, at(0.0), cell + 4.0);
+        let edge = Stroke::new(1.0, p.accent.gamma_multiply(0.6));
+        ui.painter().rect(lit, CornerRadius::same(9), p.accent.gamma_multiply(0.2), edge, egui::StrokeKind::Inside);
+    }
+    for (i, (id, label)) in items.iter().enumerate() {
+        let r = at(i as f32);
         let resp = ui.interact(r, ui.id().with(("pill", *id, *label)), Sense::click());
-        if on {
-            let edge = Stroke::new(1.0, p.accent.gamma_multiply(0.75));
-            ui.painter().rect(r, CornerRadius::same(15), p.accent.gamma_multiply(0.2), edge, egui::StrokeKind::Inside);
-        } else if resp.hovered() {
-            ui.painter().rect_filled(r, CornerRadius::same(15), p.soft);
-        }
-        let color = if on { p.text } else { p.muted };
+        let color = if chosen == Some(i) { p.hi } else if resp.hovered() { p.text } else { p.muted };
         ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, tr(label), font.clone(), color);
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             *current = *id;
         }
     }
+}
+
+/// The drop-down's opening, measured frame by frame from a recording of an iOS menu:
+/// seconds, then [width, height, fall, sideways, roundness]. Fall and sideways are in button heights.
+#[rustfmt::skip]
+const DROP: [(f32, [f32; 5]); 11] = [
+    (0.0, [0.0, 0.0, 0.0, 0.0, 1.0]), (0.07, [0.0, 0.0, 0.0, 0.0, 1.0]),
+    (0.09, [0.07, 0.06, 1.0, -0.33, 1.0]), (0.125, [0.23, 0.17, 1.2, -0.25, 1.0]),
+    (0.135, [0.53, 0.38, 1.45, -0.12, 1.0]), (0.17, [0.75, 0.62, 1.25, -0.05, 1.0]),
+    (0.2, [0.81, 0.75, 1.0, -0.03, 0.8]), (0.25, [0.87, 0.88, 0.75, -0.02, 0.5]),
+    (0.27, [0.95, 0.95, 0.37, 0.0, 0.3]), (0.32, [1.0, 1.0, 0.08, 0.05, 0.1]),
+    (0.36, [1.0, 1.0, 0.0, 0.05, 0.0]),
+];
+
+/// What a drop-down's content is drawn with. Positions are those of the finished menu.
+struct Menu {
+    painter: egui::Painter,
+    rect: Rect,
+    size: egui::Vec2,
+    blur: f32,
+    alpha: f32,
+    hover: Option<egui::Pos2>,
+    click: Option<egui::Pos2>,
+}
+
+impl Menu {
+    fn at(&self, x: f32, y: f32) -> egui::Pos2 {
+        self.rect.min + vec2(x * self.rect.width() / self.size.x, y * self.rect.height() / self.size.y)
+    }
+
+    /// Highlights a row under the pointer and says whether it was clicked.
+    fn row(&self, p: Pal, y: f32, h: f32) -> bool {
+        let r = Rect::from_min_max(self.at(6.0, y), self.at(self.size.x - 6.0, y + h));
+        if self.hover.is_some_and(|q| r.contains(q)) {
+            self.painter.rect_filled(r, CornerRadius::same(12), p.soft);
+        }
+        self.click.is_some_and(|q| r.contains(q))
+    }
+
+    /// egui cannot blur, so while out of focus the text is faint copies spread round its spot.
+    fn text(&self, x: f32, y: f32, text: &str, size: f32, color: Color32) {
+        let k = (self.rect.width() / self.size.x).min(1.0);
+        let font = FontId::proportional((size * k).round().max(4.0));
+        let (at, align) = (self.at(x, y), egui::Align2::LEFT_CENTER);
+        if self.blur < 0.4 {
+            self.painter.text(at, align, text, font, color.gamma_multiply(self.alpha));
+            return;
+        }
+        for i in 0..12 {
+            let a = i as f32 / 12.0 * std::f32::consts::TAU;
+            let r = if i % 2 == 0 { self.blur } else { self.blur * 0.5 };
+            let faint = color.gamma_multiply(self.alpha * 0.16);
+            self.painter.text(at + vec2(a.cos(), a.sin()) * r, align, text, font.clone(), faint);
+        }
+    }
+}
+
+/// A menu that pours out of `anchor` and ends up covering it; closing plays it backwards.
+/// `add` draws the content and returns true once something was chosen.
+fn liquid_menu(ctx: &egui::Context, p: Pal, id: egui::Id, anchor: Rect, size: egui::Vec2, open: &mut bool, add: impl FnOnce(&Menu) -> bool) {
+    let key = id.with("drop");
+    let now = ctx.input(|i| i.time);
+    let (mut t, last) = ctx.data(|d| d.get_temp::<(f32, f64)>(key)).unwrap_or((0.0, now));
+    if !*open && now - last > 0.1 {
+        t = 0.0;
+    }
+    let dt = (now - last).min(1.0 / 30.0) as f32;
+    t = if *open { (t + dt).min(0.36) } else { (t - dt * 1.5).max(0.0) };
+    if t <= 0.0 && !*open {
+        ctx.data_mut(|d| d.remove::<(f32, f64)>(key));
+        return;
+    }
+    ctx.data_mut(|d| d.insert_temp(key, (t, now)));
+    if t < 0.36 || !*open {
+        ctx.request_repaint();
+    }
+
+    let i = DROP.iter().position(|f| f.0 >= t).unwrap_or(DROP.len() - 1).max(1);
+    let (a, b) = (DROP[i - 1], DROP[i]);
+    let m = ((t - a.0) / (b.0 - a.0)).clamp(0.0, 1.0);
+    let [kw, kh, fall, side, round] = [0usize, 1, 2, 3, 4].map(|k| a.1[k] + (b.1[k] - a.1[k]) * m);
+
+    let screen = ctx.content_rect();
+    let up = anchor.top() + size.y > screen.bottom() - 8.0;
+    let rightwards = anchor.right() - size.x < screen.left() + 8.0;
+    let place = |w: f32, h: f32, fall: f32, side: f32| {
+        let bh = anchor.height();
+        let x = if rightwards { anchor.left() - side * bh } else { anchor.right() + side * bh - w };
+        let y = if up { anchor.bottom() - fall * bh - h } else { anchor.top() + fall * bh };
+        Rect::from_min_size(pos2(x, y), vec2(w, h))
+    };
+    let w = anchor.width() + (size.x - anchor.width()) * kw;
+    let h = anchor.height() + (size.y - anchor.height()) * kh;
+    let rect = place(w, h, fall, side);
+    let full = place(size.x, size.y, 0.0, 0.05);
+    let pill = w.min(h) / 2.0;
+    let radius = (22.0 + (pill - 22.0) * round).clamp(0.0, 255.0);
+    let corner = CornerRadius::same(radius as u8);
+
+    let mut done = false;
+    egui::Area::new(id.with("menu")).order(egui::Order::Foreground).fixed_pos(rect.min).show(ctx, |ui| {
+        let (_, resp) = ui.allocate_exact_size(rect.size(), Sense::click());
+        let painter = ui.ctx().layer_painter(ui.layer_id());
+        let cover = (t / 0.03).min(1.0);
+        let fill = p.surface2.gamma_multiply(cover);
+        let shade = egui::Color32::from_black_alpha((90.0 * kw) as u8);
+        let shadow = egui::epaint::Shadow { offset: [0, 10], blur: 34, spread: 0, color: shade };
+        painter.add(shadow.as_shape(rect, corner));
+        // The drop still hangs from the button by a neck that thins and lets go.
+        let neck = (t > 0.07 && t < 0.17).then(|| (t - 0.07) / 0.1);
+        if let Some(n) = neck {
+            let left = Rect::from_center_size(anchor.center(), anchor.size() * (1.0 - 0.6 * n));
+            painter.rect_filled(left, CornerRadius::same((left.height() / 2.0) as u8), fill);
+        }
+        if glass::get().is_some() {
+            painter.add(glass::surface(rect, radius));
+            painter.rect_filled(rect, corner, fill.gamma_multiply(0.7));
+        } else {
+            painter.rect_filled(rect, corner, fill);
+        }
+        painter.rect_stroke(rect, corner, Stroke::new(1.0, p.line2.gamma_multiply(cover)), egui::StrokeKind::Inside);
+        if let Some(n) = neck {
+            let c = anchor.center();
+            let wa = anchor.height() * 0.35 * (1.0 - n);
+            let wb = rect.width() * 0.28 * (1.0 - n * 0.5);
+            let y = if up { rect.bottom() - h * 0.3 } else { rect.top() + h * 0.3 };
+            let button = [pos2(c.x - wa, c.y), pos2(c.x + wa, c.y)];
+            let drop = [pos2(rect.center().x - wb, y), pos2(rect.center().x + wb, y)];
+            let (top, bottom) = if up { (drop, button) } else { (button, drop) };
+            let points = vec![top[0], top[1], bottom[1], bottom[0]];
+            painter.add(egui::Shape::convex_polygon(points, fill, Stroke::NONE));
+        }
+        let ready = *open && t > 0.27;
+        let menu = Menu {
+            painter: painter.with_clip_rect(rect),
+            rect,
+            size,
+            blur: 7.0 * ((0.32 - t) / 0.15).clamp(0.0, 1.0),
+            alpha: ((t - 0.12) / 0.08).clamp(0.0, 1.0),
+            hover: resp.hover_pos().filter(|_| ready),
+            click: resp.interact_pointer_pos().filter(|_| ready && resp.clicked()),
+        };
+        done = add(&menu);
+    });
+    let press = ctx.input(|i| if i.pointer.any_pressed() { i.pointer.interact_pos() } else { None });
+    let outside = press.is_some_and(|q| !full.contains(q) && !anchor.contains(q));
+    if done || outside || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        *open = false;
+        ctx.request_repaint();
+    }
+}
+
+/// The Support menu (support.js, support.css).
+fn support_menu(ctx: &egui::Context, p: Pal, open: &mut bool) {
+    let at: Rect = ctx.data(|d| d.get_temp(egui::Id::new("support_at"))).unwrap_or(Rect::ZERO);
+    let icons: [(&str, &[u8], Color32); 3] = [
+        ("sup-discord", include_bytes!("../assets/sup-discord.png"), Color32::from_rgb(88, 101, 242)),
+        ("sup-github", include_bytes!("../assets/sup-github.png"), Color32::from_rgb(36, 41, 47)),
+        ("sup-website", include_bytes!("../assets/sup-website.png"), Color32::TRANSPARENT),
+    ];
+    liquid_menu(ctx, p, egui::Id::new("support_menu"), at, vec2(340.0, 190.0), open, |m| {
+        let mut chosen = false;
+        m.text(16.0, 20.0, tr("Need help or have an idea?"), 11.5, p.muted);
+        for (k, ((label, hint, url), (name, png, tile))) in LINKS.iter().zip(icons).enumerate() {
+            let y = 34.0 + k as f32 * 50.0;
+            if m.row(p, y, 50.0) {
+                ctx.open_url(egui::OpenUrl::new_tab(*url));
+                chosen = true;
+            }
+            let key = egui::Id::new(name);
+            let tex = ctx.data(|d| d.get_temp::<egui::TextureHandle>(key)).or_else(|| {
+                let img = image::load_from_memory(png).ok()?.to_rgba8();
+                let size = [img.width() as usize, img.height() as usize];
+                let pixels = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
+                let t = ctx.load_texture(name, pixels, egui::TextureOptions::LINEAR);
+                ctx.data_mut(|d| d.insert_temp(key, t.clone()));
+                Some(t)
+            });
+            let square = Rect::from_min_max(m.at(16.0, y + 8.0), m.at(50.0, y + 42.0));
+            m.painter.rect_filled(square, CornerRadius::same(10), tile.gamma_multiply(m.alpha));
+            if let Some(t) = tex {
+                let inner = if k == 2 { square } else { square.shrink(if k == 0 { 8.0 } else { 7.0 }) };
+                let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                m.painter.image(t.id(), inner, uv, Color32::WHITE.gamma_multiply(m.alpha));
+            }
+            m.text(62.0, y + 17.0, tr(label), 13.5, p.text);
+            m.text(62.0, y + 34.0, tr(hint), 11.0, p.muted);
+        }
+        chosen
+    });
 }
 
 /// Lets the frameless window be resized by dragging its edges and corners.
@@ -393,7 +637,12 @@ fn icon(painter: &egui::Painter, kind: usize, c: egui::Pos2, col: Color32) {
 #[allow(clippy::too_many_arguments)]
 fn effect_tile(ui: &mut egui::Ui, p: Pal, board: &Board, e: &Effect, picked: bool, width: f32, aspect: f32, base: Color32, time: f32) -> bool {
     let (rect, response) = ui.allocate_exact_size(vec2(width, 101.0), Sense::click());
-    let painter = ui.painter_at(rect);
+    let down = response.is_pointer_button_down_on();
+    let (goal, w, z) = if down { (0.97, 40.0, 0.86) } else { (1.0, 16.0, 0.45) };
+    let (scale, _) = spring(ui.ctx(), response.id, 1.0, goal, w, z);
+    let rect = Rect::from_center_size(rect.center(), rect.size() * scale);
+    let width = rect.width();
+    let painter = ui.painter_at(rect.expand(2.0));
     let fill = if picked {
         p.accent.gamma_multiply(0.10)
     } else if response.hovered() {
@@ -412,11 +661,27 @@ fn effect_tile(ui: &mut egui::Ui, p: Pal, board: &Board, e: &Effect, picked: boo
     }
     let view = Rect::from_min_size(rect.min + vec2(7.0, 7.0), vec2(width - 14.0, (width - 14.0) / aspect));
     painter.rect_filled(view, CornerRadius::same(8), Color32::from_rgb(12, 14, 18));
+    // As in the current app, only the selected and the hovered tile play; the rest hold still.
+    let t = if picked || response.hovered() { time } else { 2.0 };
+    let n = board.keys.len();
+    // Made-up key presses, so reactive effects have something to react to.
+    let mut pressed = vec![0.0; n];
+    for back in 0..4 {
+        let step = (t / 0.35).floor() - back as f32;
+        pressed[(step.max(0.0) as usize * 37) % n] = (-(t - step * 0.35) / 0.55).exp();
+    }
+    let tone = [f32::from(base.r()), f32::from(base.g()), f32::from(base.b())];
+    let colors = preview::frame(board, e.mode, t, 2, (e.tag != "Multicolour").then_some(tone), &preview::CYCLE, &pressed);
     for (k, key) in board.keys.iter().enumerate() {
         let [x, y, w, h] = key.rect;
         let at = view.min + vec2(x * view.width(), y * view.height());
         let r = Rect::from_min_size(at, vec2(w * view.width(), h * view.height())).shrink(0.5);
-        let c = fx_color(e.name, k, x, y, time, base).unwrap_or(Color32::from_rgb(30, 33, 40));
+        let c = if e.mode == 21 {
+            fx_color(e.name, k, x, y, t, base).unwrap_or(base)
+        } else {
+            let v = colors[k];
+            if v[0].max(v[1]).max(v[2]) < 3.0 { Color32::from_rgb(30, 33, 40) } else { Color32::from_rgb(v[0] as u8, v[1] as u8, v[2] as u8) }
+        };
         painter.rect_filled(r, 1.0, c);
     }
     let name = FontId::new(12.5, FontFamily::Name("bold".into()));
@@ -597,14 +862,16 @@ fn wide_seg(ui: &mut egui::Ui, p: Pal, current: &mut usize, labels: &[&str], wid
     let (rect, _) = ui.allocate_exact_size(vec2(width, 42.0), Sense::hover());
     ui.painter().rect_filled(rect, CornerRadius::same(21), p.bg);
     let cell = (rect.width() - 8.0) / labels.len() as f32;
+    if *current < labels.len() {
+        let first = Rect::from_min_size(rect.min + vec2(4.0, 4.0), vec2(cell, 34.0));
+        let r = glide(ui.ctx(), ui.id().with(("wide_at", labels[0])), *current, first, cell);
+        let edge = Stroke::new(1.0, p.accent.gamma_multiply(0.75));
+        ui.painter().rect(r, CornerRadius::same(17), p.accent.gamma_multiply(0.2), edge, egui::StrokeKind::Inside);
+    }
     for (k, label) in labels.iter().enumerate() {
         let r = Rect::from_min_size(rect.min + vec2(4.0 + k as f32 * cell, 4.0), vec2(cell, 34.0));
         let on = *current == k;
         let resp = ui.interact(r, ui.id().with(("seg", *label, k)), Sense::click());
-        if on {
-            let edge = Stroke::new(1.0, p.accent.gamma_multiply(0.75));
-            ui.painter().rect(r, CornerRadius::same(17), p.accent.gamma_multiply(0.2), edge, egui::StrokeKind::Inside);
-        }
         let font = FontId::new(13.5, FontFamily::Name("bold".into()));
         ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, tr(label), font, if on { p.text } else { p.muted });
         if resp.clicked() {
@@ -635,14 +902,14 @@ fn lang_seg(ui: &mut egui::Ui, p: Pal, current: &mut usize, arabic: Option<&egui
     ui.painter().rect_filled(rect, CornerRadius::same(21), p.bg);
     let cell = (rect.width() - 8.0) / 3.0;
     let names = ["English", "\u{420}\u{443}\u{441}\u{441}\u{43a}\u{438}\u{439}", ""];
+    let first = Rect::from_min_size(rect.min + vec2(4.0, 4.0), vec2(cell, 34.0));
+    let lit = glide(ui.ctx(), ui.id().with("lang_at"), (*current).min(2), first, cell);
+    let edge = Stroke::new(1.0, p.accent.gamma_multiply(0.75));
+    ui.painter().rect(lit, CornerRadius::same(17), p.accent.gamma_multiply(0.2), edge, egui::StrokeKind::Inside);
     for (k, name) in names.iter().enumerate() {
         let r = Rect::from_min_size(rect.min + vec2(4.0 + k as f32 * cell, 4.0), vec2(cell, 34.0));
         let on = *current == k;
         let resp = ui.interact(r, ui.id().with(("lang_seg", k)), Sense::click());
-        if on {
-            let edge = Stroke::new(1.0, p.accent.gamma_multiply(0.75));
-            ui.painter().rect(r, CornerRadius::same(17), p.accent.gamma_multiply(0.2), edge, egui::StrokeKind::Inside);
-        }
         let color = if on { p.text } else { p.muted };
         if k == 2 {
             if let Some(t) = arabic {
@@ -684,7 +951,7 @@ const SLEEP: [&str; 9] = [
 const LINKS: [(&str, &str, &str); 3] = [
     ("Discord", "Join the server, ask for help or share an idea", "https://discord.gg/BdeQygyRwN"),
     ("GitHub", "Source code and the latest releases", "https://github.com/FaizAsta/Aula-Control"),
-    ("Website", "Screenshots and what the app can do", "https://faizasta.github.io/Aula-Control/"),
+    ("Website", "Screenshots and what the app can do", "https://faizasta.github.io/Aula-Control/#screenshots"),
 ];
 /// The keyboard's own unit for the light-off timer (seconds / 30), in the same order as `SLEEP`.
 const SLEEP_VALUES: [u8; 9] = [2, 3, 4, 6, 8, 10, 20, 30, 40];
@@ -704,21 +971,49 @@ fn switch(ui: &mut egui::Ui, p: Pal, on: &mut bool) {
     if response.clicked() {
         *on = !*on;
     }
-    let t = ui.ctx().animate_bool(response.id, *on);
-    let track = p.raise.lerp_to_gamma(Color32::from_rgb(48, 209, 88), t);
+    let goal = if *on { 1.0 } else { 0.0 };
+    let (t, _) = spring(ui.ctx(), response.id, goal, goal, 14.0, 0.7);
+    let track = p.raise.lerp_to_gamma(Color32::from_rgb(48, 209, 88), t.clamp(0.0, 1.0));
     ui.painter().rect_filled(rect, CornerRadius::same(12), track);
     let x = egui::lerp(rect.left() + 12.0..=rect.right() - 12.0, t);
     ui.painter().circle_filled(pos2(x, rect.center().y), 9.0, Color32::WHITE);
 }
 
 fn select(ui: &mut egui::Ui, id: &str, current: &mut usize, options: &[&str]) {
-    egui::ComboBox::from_id_salt(id)
-        .selected_text(tr(options[*current]))
-        .show_ui(ui, |ui| {
-            for (i, o) in options.iter().enumerate() {
-                ui.selectable_value(current, i, tr(o));
+    let p = pal(ui.visuals().dark_mode);
+    let id = ui.id().with(id);
+    let (rect, resp) = ui.allocate_exact_size(vec2(160.0, 32.0), Sense::click());
+    ui.painter().rect_filled(rect, CornerRadius::same(16), p.raise);
+    let text = pos2(rect.left() + 14.0, rect.center().y);
+    ui.painter().text(text, egui::Align2::LEFT_CENTER, tr(options[*current]), FontId::proportional(13.0), p.text);
+    let c = pos2(rect.right() - 16.0, rect.center().y);
+    let line = Stroke::new(1.4, p.muted);
+    ui.painter().line_segment([c + vec2(-4.0, -2.0), c + vec2(0.0, 2.0)], line);
+    ui.painter().line_segment([c + vec2(0.0, 2.0), c + vec2(4.0, -2.0)], line);
+    let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        open = !open;
+    }
+    let size = vec2(200.0, 12.0 + options.len() as f32 * 32.0);
+    let mut chosen = *current;
+    liquid_menu(ui.ctx(), p, id, rect, size, &mut open, |m| {
+        let mut picked = false;
+        for (i, option) in options.iter().enumerate() {
+            let y = 6.0 + i as f32 * 32.0;
+            if m.row(p, y, 32.0) {
+                (chosen, picked) = (i, true);
             }
-        });
+            if i == *current {
+                let tick = Stroke::new(1.6, p.text.gamma_multiply(m.alpha));
+                m.painter.line_segment([m.at(16.0, y + 16.0), m.at(20.0, y + 20.0)], tick);
+                m.painter.line_segment([m.at(20.0, y + 20.0), m.at(27.0, y + 12.0)], tick);
+            }
+            m.text(38.0, y + 16.0, tr(option), 13.5, p.text);
+        }
+        picked
+    });
+    *current = chosen;
+    ui.data_mut(|d| d.insert_temp(id, open));
 }
 
 /// A settings row: title and hint on the left, the control on the right.
@@ -801,6 +1096,10 @@ struct App {
     bg_blur: Option<egui::TextureHandle>,
     bg_path: String,
     saved: BTreeMap<String, String>,
+    gif: Option<(String, gif::Frames)>,
+    gif_bright: u32,
+    gif_speed: u32,
+    playing: bool,
 }
 
 impl App {
@@ -861,6 +1160,10 @@ impl App {
             bg_blur: None,
             bg_path: String::new(),
             saved: BTreeMap::new(),
+            gif: None,
+            gif_bright: 100,
+            gif_speed: 100,
+            playing: false,
         };
         app.restore(ctx);
         app
@@ -960,6 +1263,7 @@ impl App {
                     self.found = list;
                 }
                 link::Reply::Connected { label, view, battery } => {
+                    self.playing = false;
                     self.live = Some(Live { label, view, battery, busy: false });
                     self.board = 0;
                     self.sync_from_view();
@@ -983,7 +1287,9 @@ impl App {
                         l.battery = b;
                     }
                 }
+                link::Reply::Playing(on) => self.playing = on,
                 link::Reply::Lost => {
+                    self.playing = false;
                     self.live = None;
                     self.page = 6;
                     self.note = "The keyboard went away. Waiting for it to come back...".to_owned();
@@ -1143,13 +1449,49 @@ impl App {
         let response = ui.interact(rect, ui.id().with("keyboard"), Sense::click_and_drag());
         let painter = ui.painter_at(rect);
         let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        painter.image(picture.id(), rect, uv, Color32::WHITE);
-
-        let effect = board.effects.get(self.effect).map_or("", |e| e.name);
         let time = ui.input(|i| i.time) as f32;
         let tool = self.picks.get("tool").copied().unwrap_or(0);
         let base = self.base_color();
         let dark = *self.flag("picture", false) || self.page == 2;
+        // Keys that were clicked or typed, fading, for the Reactive effect.
+        let now = ui.input(|i| i.time);
+        let typed: Vec<&str> = ui.input(|i| i.events.iter().filter_map(|e| match e {
+            egui::Event::Key { key, pressed: true, repeat: false, .. } => Some(key.name()),
+            _ => None,
+        }).collect());
+        let clicked = response.clicked().then(|| response.interact_pointer_pos()).flatten();
+        let pressed: Vec<f32> = board.keys.iter().enumerate().map(|(i, k)| {
+            let [x, y, kw, kh] = k.rect;
+            let at = Rect::from_min_size(rect.min + vec2(x * w, y * h), vec2(kw * w, kh * h));
+            let id = egui::Id::new(("press", self.board, i));
+            if clicked.is_some_and(|q| at.contains(q)) || typed.iter().any(|n| n.eq_ignore_ascii_case(k.short)) {
+                ui.data_mut(|d| d.insert_temp(id, now));
+            }
+            ui.data(|d| d.get_temp::<f64>(id)).map_or(0.0, |when| (-(now - when) / 0.55).exp() as f32)
+        }).collect();
+        let mode = board.effects.get(self.effect).map_or(0, |e| e.mode);
+        let mut palette = self.live.as_ref().map_or(preview::CYCLE, |l| l.view.palette);
+        if let Some((j, c)) = self.palette_edit {
+            palette[j] = c;
+        }
+        let tone = |c: Color32| [f32::from(c.r()), f32::from(c.g()), f32::from(c.b())];
+        let multi = self.color_index == 7;
+        let mut colors = if mode == 21 {
+            (0..board.keys.len()).map(|i| self.painted.get(&(self.board, i)).map_or([0.0; 3], |&c| tone(c))).collect()
+        } else {
+            preview::frame(board, mode, time, self.speed as u8, (!multi).then(|| tone(base)), &palette, &pressed)
+        };
+        let lit = self.page != 1 && !dark;
+        let level = if lit { f32::from(self.brightness) / 9.0 } else { 0.0 };
+        for c in &mut colors {
+            *c = c.map(|v| v.clamp(0.0, 255.0) * level);
+        }
+        let stage = Rect::from_min_max(area.min - vec2(16.0, 14.0), area.max + vec2(16.0, 44.0));
+        preview::underglow(&ui.painter_at(stage), rect, &colors);
+        painter.image(picture.id(), rect, uv, Color32::WHITE);
+        if lit {
+            preview::light(&painter, picture.id(), rect, board, &colors);
+        }
         for (index, key) in board.keys.iter().enumerate() {
             let [x, y, kw, kh] = key.rect;
             let at = Rect::from_min_size(rect.min + vec2(x * w, y * h), vec2(kw * w, kh * h));
@@ -1157,7 +1499,7 @@ impl App {
                 let c = self.painted.get(&(self.board, index)).copied();
                 (c, f32::from(self.pk_bright) / 4.0)
             } else {
-                (fx_color(effect, index, x, y, time, base), f32::from(self.brightness) / 9.0)
+                (None, 0.0)
             };
             let face = at.shrink2(vec2(at.width() * 0.06, at.height() * 0.1));
             if let (Some(c), false) = (light, dark) {
@@ -1193,15 +1535,13 @@ impl App {
             );
         }
         // The window's glow follows the colour the keyboard is showing right now.
-        let mid = board.keys.len() / 2;
-        let [mx, my, ..] = board.keys[mid].rect;
-        let sample = if dark { None } else { fx_color(effect, mid, mx, my, time, base) };
-        self.glow = match sample {
-            Some(c) if c.r().max(c.g()).max(c.b()) > 70 => c,
-            Some(_) => base,
-            None => Color32::from_rgb(110, 116, 130),
+        let (hue, lum) = preview::mean(&colors);
+        self.glow = if lum > 0.02 {
+            Color32::from_rgb(hue[0] as u8, hue[1] as u8, hue[2] as u8)
+        } else {
+            Color32::from_rgb(110, 116, 130)
         };
-        ui.ctx().request_repaint_after(Duration::from_millis(33));
+        ui.ctx().request_repaint_after(Duration::from_millis(16));
     }
 
     fn stage(&mut self, ui: &mut egui::Ui, p: Pal, board: &Board, rect: Rect) {
@@ -1265,17 +1605,41 @@ impl App {
         }
         let painter = ui.painter_at(rect);
         let cy = rect.center().y;
-        let bold = FontFamily::Name("bold".into());
+        // The app's own icon, 22 px (index.html).
         let logo = Rect::from_center_size(pos2(rect.left() + 11.0, cy), vec2(22.0, 22.0));
-        painter.rect_filled(logo, CornerRadius::same(6), Color32::from_rgb(0, 87, 255));
-        painter.text(logo.center(), egui::Align2::CENTER_CENTER, "A", FontId::new(13.0, bold.clone()), Color32::WHITE);
+        let key = egui::Id::new("brand_icon");
+        let tex = ui.ctx().data(|d| d.get_temp::<egui::TextureHandle>(key)).or_else(|| {
+            let img = image::load_from_memory(include_bytes!("../assets/brand.png")).ok()?.to_rgba8();
+            let size = [img.width() as usize, img.height() as usize];
+            let pixels = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
+            let t = ui.ctx().load_texture("brand", pixels, egui::TextureOptions::LINEAR);
+            ui.ctx().data_mut(|d| d.insert_temp(key, t.clone()));
+            Some(t)
+        });
+        if let Some(t) = tex {
+            let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            painter.image(t.id(), logo, uv, Color32::WHITE);
+        }
+        // The moving rainbow title (--rgb-text in app.css), Segoe UI Semibold 14.
+        let stops: [u32; 7] = if p.text.r() < 128 {
+            [0xe0245e, 0xd97706, 0x16a34a, 0x0891b2, 0x4f46e5, 0x9333ea, 0xe0245e]
+        } else {
+            [0xff6b8b, 0xffc15e, 0x7dff9d, 0x5ee6ff, 0x8f9bff, 0xd28bff, 0xff6b8b]
+        };
+        let rgb = |h: u32| Color32::from_rgb((h >> 16) as u8, (h >> 8) as u8, h as u8);
+        let time = ui.input(|i| i.time);
+        if ui.input(|i| i.focused) {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+        }
         let mut job = egui::text::LayoutJob::default();
         let title = "Aula Control";
         let count = title.chars().count();
         for (k, ch) in title.chars().enumerate() {
-            let t = k as f32 / (count - 1) as f32;
-            let color = Color32::from_rgb(255, 170, 80).lerp_to_gamma(Color32::from_rgb(235, 95, 150), t);
-            job.append(&ch.to_string(), 0.0, egui::TextFormat::simple(FontId::new(14.0, bold.clone()), color));
+            let at = (k as f64 / count as f64 / 3.0 + time * 2.0 / 4.0).fract() as f32 * 6.0;
+            let i = (at as usize).min(5);
+            let color = rgb(stops[i]).lerp_to_gamma(rgb(stops[i + 1]), at - i as f32);
+            let font = FontId::new(14.0, FontFamily::Name("bold".into()));
+            job.append(&ch.to_string(), 0.0, egui::TextFormat::simple(font, color));
         }
         let galley = painter.layout_job(job);
         let title_at = pos2(rect.left() + 32.0, cy - galley.size().y / 2.0);
@@ -1285,21 +1649,29 @@ impl App {
             self.page = 6;
         }
         let pencil = pos2(title_rect.right() + 26.0, cy);
-        painter.text(pencil, egui::Align2::CENTER_CENTER, "\u{270E}", FontId::proportional(14.0), p.muted);
+        // The Edit layout pencil, the same outline as index.html's (24 unit box, drawn 16 px).
+        let at = |x: f32, y: f32| pencil + vec2(x - 12.0, y - 12.0) * (16.0 / 24.0);
+        let line = Stroke::new(1.2, p.muted);
+        let body = [(4.5, 19.5), (5.4, 15.4), (16.2, 4.6), (17.7, 4.0), (19.2, 4.6), (19.8, 6.1), (19.2, 7.6), (8.6, 18.6)];
+        painter.add(egui::Shape::closed_line(body.iter().map(|&(x, y)| at(x, y)).collect(), line));
+        painter.line_segment([at(14.6, 6.2), at(17.8, 9.4)], line);
 
         let all = [(0, "Lighting"), (1, "Per-key"), (2, "Keys (experimental)"), (3, "TFT Editor"), (4, "Settings")];
         let tabs: Vec<(usize, &str)> = all.into_iter().filter(|t| t.0 != 3 || max).collect();
         let n = tabs.len() as f32;
         let track = Rect::from_center_size(pos2(rect.center().x, cy), vec2(n * 50.0 + (n - 1.0) * 2.0 + 8.0, 38.0));
         glass::plate(&painter, track, 19, p.soft);
+        if let Some(k) = tabs.iter().position(|t| t.0 == self.page) {
+            let first = Rect::from_min_size(track.min + vec2(4.0, 4.0), vec2(50.0, 30.0));
+            let lit = glide(ui.ctx(), egui::Id::new("tab_at"), k, first, 52.0);
+            let edge = Stroke::new(1.0, p.accent.gamma_multiply(0.75));
+            painter.rect(lit, CornerRadius::same(15), p.accent.gamma_multiply(0.18), edge, egui::StrokeKind::Inside);
+        }
         for (k, (page, label)) in tabs.iter().enumerate() {
             let r = Rect::from_min_size(track.min + vec2(4.0 + k as f32 * 52.0, 4.0), vec2(50.0, 30.0));
             let on = self.page == *page;
             let resp = ui.interact(r, ui.id().with(("tab", *page)), Sense::click());
-            if on {
-                let edge = Stroke::new(1.0, p.accent.gamma_multiply(0.75));
-                painter.rect(r, CornerRadius::same(15), p.accent.gamma_multiply(0.18), edge, egui::StrokeKind::Inside);
-            } else if resp.hovered() {
+            if !on && resp.hovered() {
                 painter.rect_filled(r, CornerRadius::same(15), p.soft);
             }
             icon(&painter, *page, r.center(), if on { p.text } else { p.muted });
@@ -1311,15 +1683,42 @@ impl App {
             }
         }
 
-        let mut x = rect.right();
-        for (k, glyph) in ["\u{2715}", "\u{25A1}", "\u{2013}"].iter().enumerate() {
-            let r = Rect::from_min_size(pos2(x - 40.0, cy - 15.0), vec2(40.0, 30.0));
-            x -= 40.0;
+        // Window buttons as in app.css: 42 x 32, 12 px from the window edge, thin 13 px icons.
+        let mut x = ui.ctx().content_rect().right() - 12.0;
+        for k in 0..3 {
+            let r = Rect::from_min_size(pos2(x - 42.0, cy - 16.0), vec2(42.0, 32.0));
+            x -= 42.0;
             let resp = ui.interact(r, ui.id().with(("win", k)), Sense::click());
+            let top = ui.painter();
+            let mut color = p.text.gamma_multiply(0.72);
             if resp.hovered() {
-                painter.rect_filled(r, CornerRadius::same(8), p.soft);
+                let fill = if k == 0 { Color32::from_rgb(229, 72, 77) } else { p.soft };
+                top.rect_filled(r, CornerRadius::same(8), fill);
+                color = if k == 0 { Color32::WHITE } else { p.text };
             }
-            painter.text(r.center(), egui::Align2::CENTER_CENTER, *glyph, FontId::proportional(14.0), p.text);
+            let line = Stroke::new(1.2, color);
+            let c = r.center();
+            // A point of the 10 unit icon box.
+            let at = |x: f32, y: f32| c + vec2(x - 5.0, y - 5.0) * 1.3;
+            match k {
+                0 => {
+                    top.line_segment([at(1.5, 1.5), at(8.5, 8.5)], line);
+                    top.line_segment([at(8.5, 1.5), at(1.5, 8.5)], line);
+                }
+                1 if maximized => {
+                    let front = Rect::from_min_max(at(1.2, 2.9), at(7.1, 8.8));
+                    top.rect_stroke(front, CornerRadius::same(2), line, egui::StrokeKind::Middle);
+                    let back = [(2.9, 2.9), (3.2, 1.6), (4.3, 1.2), (7.4, 1.2), (8.5, 1.7), (8.8, 2.6), (8.8, 5.7), (8.3, 6.8), (7.1, 7.1)];
+                    top.add(egui::Shape::line(back.iter().map(|&(x, y)| at(x, y)).collect(), line));
+                }
+                1 => {
+                    let square = Rect::from_min_max(at(1.3, 1.3), at(8.7, 8.7));
+                    top.rect_stroke(square, CornerRadius::same(2), line, egui::StrokeKind::Middle);
+                }
+                _ => {
+                    top.line_segment([at(1.6, 5.0), at(8.4, 5.0)], line);
+                }
+            }
             if resp.clicked() {
                 let cmd = match k {
                     0 => egui::ViewportCommand::Close,
@@ -1336,6 +1735,7 @@ impl App {
         painter.circle_stroke(pos2(pill.left() + 20.0, cy), 6.0, Stroke::new(1.4, p.text));
         painter.circle_stroke(pos2(pill.left() + 20.0, cy), 2.4, Stroke::new(1.4, p.text));
         painter.text(pos2(pill.left() + 34.0, cy), egui::Align2::LEFT_CENTER, "Support", FontId::proportional(12.5), p.text);
+        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("support_at"), pill));
         if ui.interact(pill, ui.id().with("support"), Sense::click()).clicked() {
             let open = self.flag("support", false);
             *open = !*open;
@@ -1357,6 +1757,53 @@ impl App {
             self.page = 5;
         }
         painter.circle_filled(pos2(x - 4.0, cy), 4.0, p.ok);
+    }
+
+    /// The Custom side of the Lighting page: effects drawn by the app.
+    fn custom_fx(&mut self, ui: &mut egui::Ui, p: Pal) {
+        group(ui, p, |ui| {
+            ui.label(RichText::new(tr("GIF lighting")).size(15.0).strong());
+            let ready = self.live.is_some() && self.board == 0;
+            let name = self.gif.as_ref().map_or("No GIF chosen", |g| g.0.as_str());
+            ui.label(RichText::new(name).size(13.0).color(p.muted));
+            ui.add_space(8.0);
+            let mut changed = false;
+            ui.horizontal(|ui| {
+                if pill_btn(ui, p, "Choose GIF", true, true) {
+                    if let Some(path) = rfd::FileDialog::new().add_filter("GIF", &["gif"]).pick_file() {
+                        match gif::load(&path) {
+                            Ok(frames) => {
+                                let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                                self.gif = Some((name, frames));
+                                changed = self.playing;
+                            }
+                            Err(e) => self.note = format!("Could not open that GIF: {e}"),
+                        }
+                    }
+                }
+                if self.playing {
+                    if pill_btn(ui, p, "Stop", true, false) {
+                        self.link.send(link::Command::Stop);
+                    }
+                } else if pill_btn(ui, p, "Play on keyboard", ready && self.gif.is_some(), true) {
+                    changed = true;
+                }
+            });
+            ui.add_space(8.0);
+            let bright = egui::Slider::new(&mut self.gif_bright, 10..=100).suffix("%").text(tr("Brightness"));
+            let a = ui.add(bright);
+            let speed = egui::Slider::new(&mut self.gif_speed, 25..=300).suffix("%").text(tr("Speed"));
+            let b = ui.add(speed);
+            changed |= self.playing && (a.changed() || b.changed());
+            if changed {
+                if let Some((_, frames)) = &self.gif {
+                    self.link.send(link::Command::Play(gif::adjust(frames, self.gif_bright, self.gif_speed)));
+                }
+            }
+            if !ready {
+                ui.label(RichText::new(tr("Connect an F75 keyboard to play.")).size(12.5).color(p.muted));
+            }
+        });
     }
 
     fn lighting(&mut self, ui: &mut egui::Ui, p: Pal, board: &Board) {
@@ -1393,6 +1840,10 @@ impl App {
                     pills(ui, p, self.pick("stock", 0), &[(0, "Stock"), (1, "Custom")]);
                 });
                 ui.add_space(12.0);
+                if *self.pick("stock", 0) == 1 {
+                    self.custom_fx(ui, p);
+                    return;
+                }
                 let gap = 10.0;
                 let width = (ui.available_width() - gap * 4.0 - 1.0) / 5.0;
                 ui.spacing_mut().item_spacing = vec2(gap, gap);
@@ -1434,14 +1885,14 @@ impl App {
                     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), Sense::hover());
                     painter_track(ui, p, rect);
                     let cell = (rect.width() - 8.0) / 5.0;
+                    let first = Rect::from_min_size(rect.min + vec2(4.0, 4.0), vec2(cell, 34.0));
+                    let lit = glide(ui.ctx(), ui.id().with("speed_at"), self.speed, first, cell);
+                    let edge = Stroke::new(1.0, p.accent.gamma_multiply(0.75));
+                    ui.painter().rect(lit, CornerRadius::same(10), p.accent.gamma_multiply(0.2), edge, egui::StrokeKind::Inside);
                     for k in 0..5 {
                         let r = Rect::from_min_size(rect.min + vec2(4.0 + k as f32 * cell, 4.0), vec2(cell, 34.0));
                         let on = self.speed == k;
                         let resp = ui.interact(r, ui.id().with(("speed", k)), Sense::click());
-                        if on {
-                            let edge = Stroke::new(1.0, p.accent.gamma_multiply(0.75));
-                            ui.painter().rect(r, CornerRadius::same(10), p.accent.gamma_multiply(0.2), edge, egui::StrokeKind::Inside);
-                        }
                         let color = if on { p.accent } else { p.muted };
                         ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, (k + 1).to_string(), FontId::proportional(14.0), color);
                         if resp.clicked() {
@@ -1850,7 +2301,8 @@ impl App {
                 let tabs = ["Keyboard", "App", "Theme", "Debugging"];
                 wide_seg(ui, p, &mut self.setpage, &tabs, width.min(480.0));
                 ui.add_space(16.0);
-                self.settings_body(ui, p);
+                let at = self.setpage;
+                turn(ui, "set-page", at, |ui| self.settings_body(ui, p));
                 ui.add_space(6.0);
                 let line = format!("Aula Control Rust {VERSION}  .  Unofficial and not affiliated with AULA.");
                 ui.label(RichText::new(line).size(12.5).color(p.muted));
@@ -2061,6 +2513,7 @@ impl App {
         let mut next = None;
         match self.page {
             7 => {
+                ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("support_at"), rc(22.0, 64.0, 95.0, 30.0)));
                 if ghost_pill(ui, p, rc(22.0, 64.0, 95.0, 30.0), "Support", false) {
                     let open = self.flag("support", false);
                     *open = !*open;
@@ -2320,17 +2773,8 @@ impl App {
                 }
             }
         }
-        if *self.flag("support", false) && self.page <= 7 {
-            let area = rc(22.0, 100.0, 330.0, 220.0);
-            ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
-                section(ui, p, "Support", |ui| {
-                    for (label, hint, url) in LINKS {
-                        ui.hyperlink_to(RichText::new(tr(label)).strong(), url);
-                        ui.label(RichText::new(tr(hint)).size(12.0).color(p.muted));
-                        ui.add_space(6.0);
-                    }
-                });
-            });
+        if self.page <= 7 {
+            support_menu(ui.ctx(), p, self.flag("support", false));
         }
         if let Some(page) = next {
             self.page = page;
@@ -2539,15 +2983,7 @@ impl eframe::App for App {
             }
             let maximized = ui.input(|i| i.viewport().maximized.unwrap_or(false));
             self.header(ui, p, max, maximized);
-            if *self.flag("support", false) {
-                card(ui, p, "Support", |ui| {
-                    for (label, hint, url) in LINKS {
-                        ui.hyperlink_to(RichText::new(tr(label)).strong(), url);
-                        ui.label(RichText::new(tr(hint)).size(12.0).color(p.muted));
-                        ui.add_space(6.0);
-                    }
-                });
-            }
+            support_menu(ui.ctx(), p, self.flag("support", false));
             let board = &BOARDS[self.board];
             let height = (ui.max_rect().height() * 0.34).clamp(204.0, 340.0);
             let (_, stage) = ui.allocate_space(vec2(ui.available_width(), height));
@@ -2577,7 +3013,10 @@ impl eframe::App for App {
                 ui.label(RichText::new(self.note.clone()).size(12.5).color(p.muted));
             }
             ui.add_space(4.0);
-            egui::ScrollArea::vertical().show(ui, |ui| self.page(ui, p, board));
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                let at = self.page;
+                turn(ui, "page", at, |ui| self.page(ui, p, board));
+            });
         });
         let snap = self.snapshot();
         if snap != self.saved {

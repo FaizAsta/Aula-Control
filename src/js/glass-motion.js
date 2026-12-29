@@ -426,6 +426,7 @@
   // ---------------------------------------------------------------------------------------------------- menus
 
   function menuModule() {
+    if (window.AulaLiquidMenu) return () => {}; // js/liquid-menu.js animates the menus
     const pops = ['selPop', 'supPop'].map((id) => doc.getElementById(id)).filter(Boolean);
     if (!pops.length) return () => {};
     const open = new Map(); // menu -> { trigger, rect, radius } while it is open

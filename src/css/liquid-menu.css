@@ -1,0 +1,6 @@
+/* Drop-down motion (js/liquid-menu.js). It replaces the menus' earlier entrance animations. */
+.sel-pop, .sup-pop, .sel-pop .sel-item, .sup-pop :is(.sup-head, .sup-item) { animation: none !important; }
+.lq-run { background: transparent !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+.lq-run::before, .lq-run::after { display: none !important; }
+.lq-btn, .lq-neck, .lq-drop, .lq-ghost { pointer-events: none; margin: 0; }
+.lq-btn[hidden], .lq-neck[hidden] { display: none; }

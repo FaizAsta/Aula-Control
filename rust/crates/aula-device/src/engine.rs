@@ -14,6 +14,8 @@ pub trait Link {
     fn write(&mut self, cmd: u8, data: &[u8]) -> Result<()>;
     fn commit(&mut self) -> Result<()>;
     fn wired(&self) -> bool;
+    /// One live colour frame, one colour per key. Nothing is saved on the keyboard.
+    fn live(&mut self, rgb: &[[u8; 3]]) -> Result<()>;
     /// The cable may lack some blocks; the dongle must have them all.
     fn optional_blocks(&self) -> bool {
         false
@@ -30,6 +32,9 @@ impl<IO: PacketIo> Link for Transport<IO> {
     fn commit(&mut self) -> Result<()> {
         Transport::commit(self, Duration::from_millis(120))
     }
+    fn live(&mut self, rgb: &[[u8; 3]]) -> Result<()> {
+        self.write_live(&aula_protocol::live::dongle_frame(rgb), Duration::from_millis(5))
+    }
     fn wired(&self) -> bool {
         false
     }
@@ -45,6 +50,9 @@ impl<IO: FeatureIo> Link for FeatureTransport<IO> {
     fn commit(&mut self) -> Result<()> {
         FeatureTransport::commit(self, Duration::from_millis(120));
         Ok(())
+    }
+    fn live(&mut self, rgb: &[[u8; 3]]) -> Result<()> {
+        self.write_direct(&aula_protocol::live::cable_frame(rgb))
     }
     fn wired(&self) -> bool {
         true

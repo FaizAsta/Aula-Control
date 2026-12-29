@@ -123,4 +123,10 @@ A second app, fully in Rust, Windows 10/11 64-bit only, with the same features a
 Not included: the "Official AULA driver" window.
 
 ## Status
+Drop-downs (Support and every select) use one liquid drop-out menu. Not yet compiled.
+
+Motion: page turns, spring highlights, switch and effect-tile press, tile previews on the shared preview engine. Not yet compiled.
+
+Custom tab: GIF lighting added for the F75 family (F75 key layout). Not yet compiled or tried on hardware. Music rhythm and Screen sync are not built.
+
 Owner-tested on a real F75 (beta.10): connecting, effect and brightness work. Written, not yet built: beta.11 (resize by edges, light-off timer, battery refresh, auto reconnect), beta.12 (settings kept, picture backgrounds, first-run screens once), beta.13 (Liquid glass from a blurred background copy), beta.14 (Russian: the current app's own `i18n-ru.js` texts, 1,051 strings and 11 plural forms, generated into the app; language switch in Settings > App and on first run). Arabic still shows English (needs right-to-left text). Next, interface: Arabic, GIF and video backgrounds, Live/Picture, Edit layout, update and What's new windows, TFT Editor, Max/HE pages. Keyboard: per-key colours, Max, HE, battery history, backup/reset, key assignment, custom effects.

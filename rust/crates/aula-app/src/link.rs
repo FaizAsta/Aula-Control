@@ -8,7 +8,7 @@ use aula_protocol::devices::{Family, LinkKind};
 use aula_protocol::f75 as p;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// What the Lighting page shows about the keyboard.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,6 +49,9 @@ pub enum Command {
     Connect(usize),
     Apply(Edit),
     Disconnect,
+    /// Loop these (milliseconds, colour per key) frames on the keyboard.
+    Play(Vec<(u32, Vec<[u8; 3]>)>),
+    Stop,
 }
 
 pub enum Reply {
@@ -60,6 +63,7 @@ pub enum Reply {
     Battery(Option<u8>),
     /// The keyboard went away (unplugged or out of range).
     Lost,
+    Playing(bool),
 }
 
 pub struct Handle {
@@ -124,6 +128,7 @@ trait Device: Send {
     fn battery(&self) -> Option<u8>;
     fn apply(&mut self, edit: &Edit) -> Result<(bool, String), Fail>;
     fn poll(&mut self) -> Poll;
+    fn live(&mut self, rgb: &[[u8; 3]]) -> Result<(), Fail>;
 }
 
 impl<L: Link + Send> Device for Engine<L> {
@@ -163,6 +168,10 @@ impl<L: Link + Send> Device for Engine<L> {
         let report = Engine::apply(self)?;
         let note = if report.unverified.is_empty() { String::new() } else { "Could not read it back to check.".to_owned() };
         Ok((report.ok && report.mode_ok, note))
+    }
+
+    fn live(&mut self, rgb: &[[u8; 3]]) -> Result<(), Fail> {
+        Ok(self.link.live(rgb)?)
     }
 
     fn poll(&mut self) -> Poll {
@@ -229,8 +238,13 @@ fn worker(cmds: Receiver<Command>, replies: Sender<Reply>, ctx: egui::Context) {
             }
         }
     };
+    let mut play: Option<(Vec<(u32, Vec<[u8; 3]>)>, Instant)> = None;
+    let mut fails = 0;
     loop {
-        let wait = if device.is_some() { Duration::from_secs(15) } else { Duration::from_secs(3) };
+        if device.is_none() {
+            play = None;
+        }
+        let wait = if play.is_some() { Duration::from_millis(33) } else if device.is_some() { Duration::from_secs(15) } else { Duration::from_secs(3) };
         match cmds.recv_timeout(wait) {
             Ok(Command::Scan) => match hid::scan() {
                 Ok(list) => {
@@ -246,6 +260,7 @@ fn worker(cmds: Receiver<Command>, replies: Sender<Reply>, ctx: egui::Context) {
             Ok(Command::Connect(i)) => match found.get(i) {
                 Some(f) => {
                     let label = f.device.label;
+                    play = None;
                     device = connect(f);
                     if device.is_some() {
                         remember = Some(label);
@@ -253,7 +268,22 @@ fn worker(cmds: Receiver<Command>, replies: Sender<Reply>, ctx: egui::Context) {
                 }
                 None => say(Reply::Failed("Search again first.".to_owned())),
             },
+            Ok(Command::Play(frames)) => {
+                if device.is_some() && !frames.is_empty() {
+                    play = Some((frames, Instant::now()));
+                    fails = 0;
+                    say(Reply::Playing(true));
+                }
+            }
+            Ok(Command::Stop) => {
+                play = None;
+                say(Reply::Playing(false));
+            }
             Ok(Command::Apply(edit)) => {
+                // A keyboard effect replaces the app-drawn one.
+                if play.take().is_some() {
+                    say(Reply::Playing(false));
+                }
                 if let Some(d) = device.as_mut() {
                     match d.apply(&edit) {
                         Ok((ok, note)) => match d.view() {
@@ -273,7 +303,32 @@ fn worker(cmds: Receiver<Command>, replies: Sender<Reply>, ctx: egui::Context) {
                 remember = None;
             }
             Err(RecvTimeoutError::Timeout) => {
-                if let Some(d) = device.as_mut() {
+                if let (Some(d), Some((frames, start))) = (device.as_mut(), play.as_ref()) {
+                    let total: u64 = frames.iter().map(|f| u64::from(f.0)).sum();
+                    let mut at = start.elapsed().as_millis() as u64 % total.max(1);
+                    let frame = frames.iter().find(|f| {
+                        let here = at < u64::from(f.0);
+                        at = at.saturating_sub(u64::from(f.0));
+                        here
+                    });
+                    match d.live(&frame.unwrap_or(&frames[0]).1) {
+                        Ok(()) => fails = 0,
+                        Err(e) => {
+                            fails += 1;
+                            if fails >= 4 {
+                                play = None;
+                                say(Reply::Playing(false));
+                                match e {
+                                    Fail::Lost(_) => {
+                                        device = None;
+                                        say(Reply::Lost);
+                                    }
+                                    Fail::Other(m) => say(Reply::Failed(m)),
+                                }
+                            }
+                        }
+                    }
+                } else if let Some(d) = device.as_mut() {
                     match d.poll() {
                         Poll::Battery(b) => say(Reply::Battery(b)),
                         Poll::Lost => {
