@@ -116,7 +116,7 @@ test('a card can be removed in edit mode and added back from the tray; the choic
   assert.match(js, /function showCard/);
   assert.match(js, /function hideCard/);
   // saved as `h: 1` on the card's entry, read back by restore(); the default arrangement has nothing removed, so nothing is stored for it
-  assert.match(js, /\{ id: it\.id, c: it\.c, r: it\.r, h: 1 \}/);
+  assert.match(js, /\{ id: it\.id, c: it\.c, r: it\.r, \.\.\.\(it\.x && \{ x: it\.x \}\), \.\.\.\(it\.hidden && \{ h: 1 \}\) \}/);
   assert.match(js, /it\.hidden = !!s\.h/);
   assert.match(js, /&& !it\.hidden\)/, 'a layout with a removed card is not "the default"');
   // Reset layout brings every removed card back (the cards are hidden with an attribute; they are never taken out of the page)
@@ -237,3 +237,10 @@ test('the names of the new cards are translated into Russian and Arabic', () => 
     for (const s of ['Lighting effects', 'Lighting controls', 'Screen cover', 'Custom GIF']) assert.ok(dict.includes(JSON.stringify(s) + ':'), `${f}: ${s}`);
   }
 });
+
+test('each card has a column of its own, so a custom effect changing the heights cannot send it across the page', () => {
+  const js = src('js', 'widgets.js');
+  assert.match(js, /it\.x \? `\$\{Math\.min\(it\.x, COLS \+ 1 - it\.c\)\} \/ span \$\{it\.c\}`/);
+  for (const f of ['moveTo', 'setSize', 'hideCard', 'showCard']) assert.match(js, new RegExp(`function ${f}\\([^)]*\\) \\{\\s*free\\(\\);`), f);
+});
+

@@ -15,9 +15,33 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 const bg = require('./src/js/background.js');
 
 /** Copies the file at `srcPath` into `dir`. Resolves { ok: true, name } or { ok: false, error } with a message that can be shown as it is. */
+async function sha256(parts) {
+  const h = createHash('sha256');
+  for await (const part of parts) h.update(part);
+  return h.digest('hex');
+}
+
+/** The name of a kept file with exactly this content, or ''. So a wallpaper added a second time is not kept (and shown) twice. */
+async function findKept(dir, isKind, size, content) {
+  let want = '';
+  for (const n of await fs.promises.readdir(dir).catch(() => [])) {
+    if (!isKind(n)) continue;
+    try {
+      const file = path.join(dir, n);
+      if ((await fs.promises.stat(file)).size !== size) continue;
+      want = want || (await sha256(content()));
+      if ((await sha256(fs.createReadStream(file))) === want) return n;
+    } catch (_) {
+      // a file that cannot be read is simply not a match
+    }
+  }
+  return '';
+}
+
 async function importVideo(srcPath, dir, now = Date.now()) {
   let stat;
   try {
@@ -33,6 +57,10 @@ async function importVideo(srcPath, dir, now = Date.now()) {
     return { ok: false, error: 'Could not copy that file. Is there enough free space?' };
   }
   // A name that is already taken (two copies in the same millisecond) is never overwritten or deleted: the next free one is used.
+  const ext = path.extname(bg.newVideoName(check.ext, now));
+  const sameKind = (n) => bg.isRecentName(n) && !bg.isPictureName(n) && path.extname(n) === ext;
+  const kept = await findKept(dir, sameKind, stat.size, () => fs.createReadStream(srcPath));
+  if (kept) return { ok: true, name: kept };
   for (let i = 0; i < 5; i++) {
     const name = bg.newVideoName(check.ext, now + i);
     const dest = path.join(dir, name);
@@ -91,6 +119,8 @@ async function savePicture(bytes, dir, now = Date.now()) {
     return { ok: false, error: 'Could not keep that picture. Is there enough free space?' };
   }
   // Like importVideo(): a name that is already taken is never overwritten; the next free one is used.
+  const kept = await findKept(dir, bg.isPictureName, buf.length, () => [buf]);
+  if (kept) return { ok: true, name: kept };
   for (let i = 0; i < 5; i++) {
     const name = bg.newPictureName(now + i);
     const dest = path.join(dir, name);

@@ -93,7 +93,7 @@ test('savePicture() keeps a WebP under a new bgp- name, never overwrites, and re
   assert.deepEqual(a, { ok: true, name: 'bgp-1732190000000.webp' });
   assert.deepEqual(fs.readFileSync(path.join(dir, a.name)), WEBP);
   // the same millisecond: the next free name, the first file untouched
-  const b = await bgvideo.savePicture(new Uint8Array(WEBP), dir, 1732190000000);
+  const b = await bgvideo.savePicture(new Uint8Array(WEBP).map((v, i) => (i === WEBP.length - 1 ? 2 : v)), dir, 1732190000000); // another picture
   assert.equal(b.ok, true);
   assert.notEqual(b.name, a.name);
   assert.ok(BG.isPictureName(b.name));
@@ -231,4 +231,15 @@ test('the recent tiles look like the other tiles, with a small x that shows on h
   const ru = read('src', 'js', 'i18n-ru.js');
   const ar = read('src', 'js', 'i18n-ar.js');
   for (const k of ['"Remove from recent"', '"That picture is gone."', '"Could not open that picture."']) assert.ok(ru.includes(k) && ar.includes(k), `${k} is translated`);
+});
+
+test('the same wallpaper added again is the same kept file, so it is listed once', async () => {
+  const dir = tmp();
+  const src = path.join(tmp(), 'clip.mp4');
+  fs.writeFileSync(src, Buffer.alloc(64, 7));
+  for (const add of [(now) => bgvideo.savePicture(WEBP, dir, now), (now) => bgvideo.importVideo(src, dir, now)]) {
+    const first = await add(1732190000000);
+    assert.equal((await add(1732190005000)).name, first.name);
+  }
+  assert.equal(fs.readdirSync(dir).length, 2);
 });

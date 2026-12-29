@@ -148,7 +148,11 @@
         like: c.dataset.wlike || '',
         label: c.dataset.wlabel || ($('h2, h3, label', c) || {}).textContent || c.dataset.wid,
       }));
-    const g = { name: el.dataset.wgrid, el, items, defaults: items.map((i) => ({ id: i.id, c: i.c0, r: 0 })), ro: null };
+    // Each card has a column of its own (x), so a card that grows, shrinks or goes away never sends another one across the page.
+    // By default the wide cards are on the left and the narrow ones on the right. 0 = not known yet (pin() takes it from the screen).
+    const side = (readAll().stage || {}).s; // the picture docked at a side takes columns of its own
+    for (const i of items) i.x = side && side !== 'center' ? 0 : i.c0 >= 7 ? 1 : COLS + 1 - i.c0;
+    const g = { name: el.dataset.wgrid, el, items, defaults: items.map((i) => ({ id: i.id, c: i.c0, r: 0, x: i.x })), ro: null };
     restore(g, readAll()[g.name]);
     g.ro = new ResizeObserver(() => fit(g)); // right away, in the same frame: a card that grew must not be drawn over its neighbour for even one frame
     for (const it of items) g.ro.observe(it.el);
@@ -169,6 +173,7 @@
       it.c = clamp(Math.round(+s.c) || it.c0, it.min, COLS);
       it.r = clamp(Math.round(+s.r) || 0, 0, MAX_ROWS);
       it.hidden = !!s.h;
+      it.x = clamp(Math.round(+s.x) || 0, 0, COLS);
       order.push(it);
     }
     defaults.forEach((it, i) => {
@@ -177,6 +182,7 @@
       it.c = twin ? clamp(twin.c, it.min, COLS) : it.c0;
       it.r = 0;
       it.hidden = false;
+      if (want.length) it.x = 0; // new to a saved arrangement: it goes where there is room
       const next = defaults.slice(i + 1).find((x) => order.includes(x));
       if (next) order.splice(order.indexOf(next), 0, it);
       else order.push(it);
@@ -185,9 +191,29 @@
   }
 
   function style(it) {
-    it.el.style.gridColumn = `span ${it.c}`;
+    it.el.style.gridColumn = it.x ? `${Math.min(it.x, COLS + 1 - it.c)} / span ${it.c}` : `span ${it.c}`;
     it.el.style.minHeight = it.r ? `${it.r * ROW - GAP}px` : '';
     it.el.toggleAttribute('data-wgone', it.hidden); // widgets.css: not drawn at all
+  }
+  /** Gives each card on screen that has no column the one it is in now. Not while arranging, nor while a custom effect has changed the page. */
+  function pin(g) {
+    const loose = g.items.filter((it) => !it.x && it.el.offsetHeight > 0);
+    if (!loose.length || editing || preview || oneColumn.matches || g.el.querySelector('.is-music, .is-screenfx, .is-giffx')) return;
+    const gap = parseFloat(getComputedStyle(g.el).columnGap) || 0;
+    const W = g.el.clientWidth;
+    const found = loose.map((it) => (rtl() ? W - it.el.offsetLeft - it.el.offsetWidth : it.el.offsetLeft));
+    loose.forEach((it, i) => {
+      it.x = clamp(Math.round(found[i] / ((W + gap) / COLS)) + 1, 1, COLS);
+      style(it);
+    });
+  }
+  /** The person is moving or resizing cards: they flow freely until Edit layout ends. */
+  function free() {
+    if (!editing) return;
+    for (const it of editing.items) {
+      it.x = 0;
+      style(it);
+    }
   }
   function layout(g) {
     g.items.forEach((it, i) => {
@@ -219,6 +245,7 @@
         }
       }
     }
+    pin(g);
   }
   /** Where the picture lives. Normally above the cards, outside the page that scrolls (pinned). Pushed to one side, and while the Lighting grid is
    *  on screen, it is the first card of that grid, in the columns at its side: the cards that fit pack up beside it. Anywhere else it goes back. */
@@ -255,9 +282,9 @@
   if (oneColumn.addEventListener) oneColumn.addEventListener('change', () => placeStage()); // the window got narrow: no room beside the picture
   const save = (g) => {
     const all = readAll();
-    const same = g.items.every((it, i) => g.defaults[i].id === it.id && g.defaults[i].c === it.c && !it.r && !it.hidden);
+    const same = g.items.every((it, i) => g.defaults[i].id === it.id && g.defaults[i].c === it.c && (!it.x || g.defaults[i].x === it.x) && !it.r && !it.hidden);
     if (same) delete all[g.name];
-    else all[g.name] = g.items.map((it) => (it.hidden ? { id: it.id, c: it.c, r: it.r, h: 1 } : { id: it.id, c: it.c, r: it.r }));
+    else all[g.name] = g.items.map((it) => ({ id: it.id, c: it.c, r: it.r, ...(it.x && { x: it.x }), ...(it.hidden && { h: 1 }) }));
     if (stage.c < COLS || stage.h) all.stage = { c: stage.c, h: stage.h, s: stage.side };
     else delete all.stage;
     writeAll(all);
@@ -468,6 +495,8 @@
     hint.hidden = true;
     tray.hidden = true;
     for (const it of g.items) undress(it);
+    pin(g); // the arrangement as it now looks keeps its columns
+    save(g);
     if (stage.el) {
       stage.el.classList.remove('wg-stage');
       undress(stage);
@@ -500,6 +529,7 @@
   };
 
   function moveTo(g, it, index, skipFollow) {
+    free();
     const from = g.items.indexOf(it);
     if (from === index || index < 0) return;
     flip(
@@ -524,6 +554,7 @@
 
   /** The x of a card: it fades out, then is not drawn any more, and the cards around it slide into its place. */
   function hideCard(g, it) {
+    free();
     if (it.hidden || it.leaving) return;
     const next = visible(g).filter((x) => x !== it);
     const to = next[Math.max(0, visible(g).indexOf(it))] || next[next.length - 1]; // where the focus goes
@@ -554,6 +585,7 @@
 
   /** A button of the tray: the card goes back where it was in the order, as wide as it was. */
   function showCard(g, it) {
+    free();
     if (!it.hidden) return;
     flip(g, () => {
       it.hidden = false;
@@ -633,6 +665,7 @@
 
   // ---- pulling the handle of a card (edge 'se': the corner, width and height together)
   function setSize(it, c, wantH) {
+    free();
     const el = it.el;
     it.c = c;
     el.style.gridColumn = `span ${c}`;
@@ -726,6 +759,7 @@
   function moveStage(c, h, side = stage.side, from = null) {
     const el = stage.el;
     if (!el) return;
+    if (side !== 'center' || stage.side !== 'center') free(); // a picture beside the cards takes columns of its own
     const g = grids.find((x) => x.el.getClientRects().length) || null;
     const r0 = from || el.getBoundingClientRect();
     const w0 = el.offsetWidth;

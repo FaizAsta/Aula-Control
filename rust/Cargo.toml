@@ -1,0 +1,13 @@
+[workspace]
+resolver = "3"
+members = ["crates/aula-protocol", "crates/aula-device", "crates/aula-app"]
+
+[workspace.package]
+# The released version comes from AULA_VERSION at build time, not from here.
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+
+[profile.release]
+lto = true
+strip = true

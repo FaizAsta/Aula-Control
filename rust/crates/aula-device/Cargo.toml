@@ -1,0 +1,11 @@
+[package]
+name = "aula-device"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+aula-protocol = { path = "../aula-protocol" }
+
+[target.'cfg(windows)'.dependencies]
+hidapi = { version = "=2.6.6", default-features = false, features = ["windows-native"] }
