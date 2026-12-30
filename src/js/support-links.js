@@ -41,7 +41,9 @@
   }
 
   const list = () => usable(LINKS);
-  const find = (id) => usable(LINKS).find((l) => l.id === id) || null;
+  // Not in the Support menu; the About page uses it.
+  const MORE = [{ id: 'issues', label: 'Report a problem', url: 'https://github.com/FaizAsta/Aula-Control/issues' }];
+  const find = (id) => usable([...LINKS, ...MORE]).find((l) => l.id === id) || null;
 
   return { list, find, usable };
 });

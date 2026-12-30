@@ -38,7 +38,7 @@ test('narrow windows slim the tab buttons so the header keeps a gap on both side
   assert.ok(Number(m[2]) < 16, 'the padding is smaller than the default 16px');
 });
 
-test('Settings: four pages, Keyboard first and Debugging last, each with its own controls', () => {
+test('Settings: five pages, Keyboard first and Debugging last, each with its own controls', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'index.html'), 'utf8');
   const at = (s) => {
     const i = html.indexOf(s);
@@ -48,7 +48,7 @@ test('Settings: four pages, Keyboard first and Debugging last, each with its own
   // the page switcher lists Keyboard, App, Debugging in that order
   const nav = html.match(/id="segSetPage"[\s\S]*?<\/div>/)[0];
   const order = [...nav.matchAll(/data-set-page="(\w+)"/g)].map((m) => m[1]);
-  assert.deepEqual(order, ['keyboard', 'app', 'theme', 'debug'], 'Keyboard, App, Theme, then Debugging last');
+  assert.deepEqual(order, ['keyboard', 'app', 'theme', 'about', 'debug'], 'Keyboard, App, Theme, About, then Debugging last');
 
   const kb = at('id="setpage-keyboard"');
   const app = at('id="setpage-app"');

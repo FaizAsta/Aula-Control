@@ -14,3 +14,11 @@ rfd = "0.15"
 aula-device = { path = "../aula-device" }
 aula-protocol = { path = "../aula-protocol" }
 image = { version = "0.25", default-features = false, features = ["webp", "png", "jpeg", "gif", "bmp"] }
+
+[target.'cfg(windows)'.dependencies]
+# The same winit that eframe uses, for the Windows-only window setting in main().
+winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
+
+[build-dependencies]
+# Puts the icon inside the .exe (see build.rs).
+winresource = "0.1"

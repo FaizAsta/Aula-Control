@@ -12,6 +12,12 @@ use std::time::Duration;
 pub trait Link {
     fn read(&mut self, cmd: u8, tries: u32, timeout: Option<Duration>) -> Result<Vec<u8>>;
     fn write(&mut self, cmd: u8, data: &[u8]) -> Result<()>;
+    /// `write`, calling `step` with (packets acknowledged, packets in the block) on the way.
+    fn write_reporting(&mut self, cmd: u8, data: &[u8], step: &mut dyn FnMut(usize, usize)) -> Result<()> {
+        self.write(cmd, data)?;
+        step(1, 1);
+        Ok(())
+    }
     fn commit(&mut self) -> Result<()>;
     fn wired(&self) -> bool;
     /// One live colour frame, one colour per key. Nothing is saved on the keyboard.
@@ -28,6 +34,9 @@ impl<IO: PacketIo> Link for Transport<IO> {
     }
     fn write(&mut self, cmd: u8, data: &[u8]) -> Result<()> {
         self.write_block(cmd, data, 0, None)
+    }
+    fn write_reporting(&mut self, cmd: u8, data: &[u8], step: &mut dyn FnMut(usize, usize)) -> Result<()> {
+        self.write_block(cmd, data, 0, Some(step))
     }
     fn commit(&mut self) -> Result<()> {
         Transport::commit(self, Duration::from_millis(120))
@@ -46,6 +55,9 @@ impl<IO: FeatureIo> Link for FeatureTransport<IO> {
     }
     fn write(&mut self, cmd: u8, data: &[u8]) -> Result<()> {
         self.write_block(cmd, data, 0, None)
+    }
+    fn write_reporting(&mut self, cmd: u8, data: &[u8], step: &mut dyn FnMut(usize, usize)) -> Result<()> {
+        self.write_block(cmd, data, 0, Some(step))
     }
     fn commit(&mut self) -> Result<()> {
         FeatureTransport::commit(self, Duration::from_millis(120));
@@ -385,6 +397,11 @@ impl<L: Link> Engine<L> {
 
     /// Writes what was edited. Per-key colours are not supported by this build yet.
     pub fn apply(&mut self) -> Result<ApplyReport> {
+        self.apply_reporting(&mut |_| {})
+    }
+
+    /// `apply`, telling `progress` how much of the data has gone out, from 0 to 1.
+    pub fn apply_reporting(&mut self, progress: &mut dyn FnMut(f32)) -> Result<ApplyReport> {
         let (Some(cur), Some(dev0)) = (self.cur.clone(), self.dev0.clone()) else {
             return fail("The keyboard is not connected.");
         };
@@ -448,20 +465,26 @@ impl<L: Link> Engine<L> {
 
         let mut report = ApplyReport::default();
         let mut wrote_before = false;
+        let total = keys.iter().map(|k| out.get(*k).len()).sum::<usize>().max(1) as f32;
+        let mut done = 0;
         for &k in &keys {
             if wired && k == Block::Led && wrote_before {
                 let _ = self.link.read(p::cmd::GET_LED, 1, None);
             }
-            if let Err(e) = self.link.write(k.set_cmd(), out.get(k)) {
+            let size = out.get(k).len();
+            let mut step = |sent: usize, of: usize| progress((done as f32 + size as f32 * sent as f32 / of.max(1) as f32) / total);
+            if let Err(e) = self.link.write_reporting(k.set_cmd(), out.get(k), &mut step) {
                 if !self.landed(k, &out.get(k).clone(), &e) {
                     return Err(e);
                 }
                 self.notes.push(format!("{k:?} write was not acknowledged but it landed"));
             }
+            done += size;
             report.written.push(k);
             wrote_before = true;
             sleep(Duration::from_millis(40));
         }
+        progress(1.0);
         report.committed = self.link.commit().is_ok();
         sleep(Duration::from_millis(60));
 

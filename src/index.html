@@ -428,10 +428,11 @@
         <div class="settings">
 
           <!-- Settings pages: Keyboard, App, Theme, and Debugging last. Switched in app.js (setSettingsPage). -->
-          <div class="seg seg-4 set-nav" id="segSetPage" style="--n:4" role="tablist" aria-label="Settings pages">
+          <div class="seg seg-4 set-nav" id="segSetPage" style="--n:5" role="tablist" aria-label="Settings pages">
             <button class="seg-btn" role="tab" id="setnav-keyboard" data-set-page="keyboard" aria-controls="setpage-keyboard" aria-selected="true" type="button">Keyboard</button>
             <button class="seg-btn" role="tab" id="setnav-app" data-set-page="app" aria-controls="setpage-app" aria-selected="false" tabindex="-1" type="button">App</button>
             <button class="seg-btn" role="tab" id="setnav-theme" data-set-page="theme" aria-controls="setpage-theme" aria-selected="false" tabindex="-1" type="button">Theme</button>
+            <button class="seg-btn" role="tab" id="setnav-about" data-set-page="about" aria-controls="setpage-about" aria-selected="false" tabindex="-1" type="button">About</button>
             <button class="seg-btn" role="tab" id="setnav-debug" data-set-page="debug" aria-controls="setpage-debug" aria-selected="false" tabindex="-1" type="button">Debugging</button>
           </div>
 
@@ -708,6 +709,22 @@
               </div>
             </section>
 
+          </div>
+
+          <div class="set-page" id="setpage-about" role="tabpanel" aria-labelledby="setnav-about" hidden>
+            <section class="set about">
+              <img src="../assets/icon.png" alt="" width="64" height="64">
+              <h2>Aula Control</h2>
+              <p class="about-ver"><span>Version</span> <span id="aboutVer" data-no-i18n></span></p>
+              <p>A free, open-source app for AULA keyboards: lighting, battery, screen and per-key colours.</p>
+              <button class="btn about-star" type="button" data-open="github"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z"/></svg><span>Star on GitHub</span></button>
+              <p class="about-hint">Enjoying the app? A star helps other people find it.</p>
+              <div class="about-links">
+                <button class="btn ghost small" type="button" data-open="issues">Report a problem</button>
+                <button class="btn ghost small" type="button" data-open="discord">Join Discord</button>
+                <button class="btn ghost small" type="button" data-open="website">Website</button>
+              </div>
+            </section>
           </div>
 
           <!-- Page 4 (last): debugging and troubleshooting -->

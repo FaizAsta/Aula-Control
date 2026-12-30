@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod applybar;
 mod boards;
+mod frost;
 mod gif;
 mod glass;
 mod i18n;
@@ -16,6 +18,7 @@ use eframe::egui::{
 };
 use i18n::{tr, trf};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::task::Poll;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Set by build.yml. Plain text, so Cargo's version rules don't apply to it.
@@ -161,12 +164,35 @@ fn turn(ui: &mut egui::Ui, id: &str, index: usize, add: impl FnOnce(&mut egui::U
     ui.scope_builder(egui::UiBuilder::new().max_rect(rect), add);
 }
 
+/// Under a Classic control that sits on the background picture: the picture blurred, then the
+/// control's own colour. Paints nothing and returns false without a picture or with Blur off.
+fn frosted(painter: &egui::Painter, rect: Rect, radius: u8, tint: Color32) -> bool {
+    if !frost::picture() {
+        return false;
+    }
+    painter.add(frost::page(rect, radius));
+    painter.rect_filled(rect, CornerRadius::same(radius), tint);
+    true
+}
+
+/// A header pill: glass, frosted over a background picture, or a plain soft plate.
+fn header_plate(painter: &egui::Painter, rect: Rect, radius: u8, p: Pal) {
+    if frosted(painter, rect, radius, p.surface.gamma_multiply(0.7)) {
+        painter.rect_stroke(rect, CornerRadius::same(radius), Stroke::new(1.0, p.line), egui::StrokeKind::Inside);
+    } else {
+        glass::plate(painter, rect, radius, p.soft);
+    }
+}
+
 /// A rounded, slightly see-through group like `.group` in the current app
 /// (a glass surface when Liquid glass is on).
 fn group(ui: &mut egui::Ui, p: Pal, add: impl FnOnce(&mut egui::Ui)) {
     let glass_on = glass::get().is_some();
     let slot = ui.painter().add(egui::Shape::Noop);
-    let fill = if glass_on { Color32::TRANSPARENT } else { p.surface.gamma_multiply(0.58) };
+    let blurred = frost::picture();
+    // As in the current app, a card over a picture keeps a little more of its own colour.
+    let keep = if blurred { 0.7 } else { 0.58 };
+    let fill = if glass_on { Color32::TRANSPARENT } else { p.surface.gamma_multiply(keep) };
     let edge = if glass_on { Stroke::NONE } else { Stroke::new(1.0, p.line) };
     let shown = egui::Frame::new()
         .fill(fill)
@@ -179,6 +205,8 @@ fn group(ui: &mut egui::Ui, p: Pal, add: impl FnOnce(&mut egui::Ui)) {
         });
     if glass_on {
         ui.painter().set(slot, glass::surface(shown.response.rect, 20.0));
+    } else if blurred {
+        ui.painter().set(slot, frost::page(shown.response.rect, 20));
     }
     ui.add_space(14.0);
 }
@@ -205,7 +233,8 @@ fn pills(ui: &mut egui::Ui, p: Pal, current: &mut usize, items: &[(usize, &str)]
     let total = (n * (widest + 24.0) + 4.0 * (n - 1.0) + 8.0).max(min);
     let cell = (total - 8.0 - 4.0 * (n - 1.0)) / n;
     let (rect, _) = ui.allocate_exact_size(vec2(total, 42.0), Sense::hover());
-    ui.painter().rect(rect, CornerRadius::same(13), p.bg, Stroke::new(1.0, p.line), egui::StrokeKind::Inside);
+    let back = if frosted(ui.painter(), rect, 13, p.bg.gamma_multiply(0.7)) { Color32::TRANSPARENT } else { p.bg };
+    ui.painter().rect(rect, CornerRadius::same(13), back, Stroke::new(1.0, p.line), egui::StrokeKind::Inside);
     let at = |i: f32| Rect::from_min_size(rect.min + vec2(4.0 + i * (cell + 4.0), 4.0), vec2(cell, 34.0));
     let chosen = items.iter().position(|(id, _)| id == current);
     if let Some(i) = chosen {
@@ -225,16 +254,19 @@ fn pills(ui: &mut egui::Ui, p: Pal, current: &mut usize, items: &[(usize, &str)]
 }
 
 /// The drop-down's opening, measured frame by frame from a recording of an iOS menu:
-/// seconds, then [width, height, fall, sideways, roundness]. Fall and sideways are in button heights.
-#[rustfmt::skip]
-const DROP: [(f32, [f32; 5]); 11] = [
-    (0.0, [0.0, 0.0, 0.0, 0.0, 1.0]), (0.07, [0.0, 0.0, 0.0, 0.0, 1.0]),
-    (0.09, [0.07, 0.06, 1.0, -0.33, 1.0]), (0.125, [0.23, 0.17, 1.2, -0.25, 1.0]),
-    (0.135, [0.53, 0.38, 1.45, -0.12, 1.0]), (0.17, [0.75, 0.62, 1.25, -0.05, 1.0]),
-    (0.2, [0.81, 0.75, 1.0, -0.03, 0.8]), (0.25, [0.87, 0.88, 0.75, -0.02, 0.5]),
-    (0.27, [0.95, 0.95, 0.37, 0.0, 0.3]), (0.32, [1.0, 1.0, 0.08, 0.05, 0.1]),
-    (0.36, [1.0, 1.0, 0.0, 0.05, 0.0]),
-];
+/// A damped spring from 0 to 1: `w` is how quick it is, `z` how little it bounces.
+fn rise(t: f32, w: f32, z: f32) -> f32 {
+    if t <= 0.0 {
+        return 0.0;
+    }
+    let d = w * (1.0 - z * z).sqrt();
+    1.0 - (-z * w * t).exp() * ((d * t).cos() + z * w / d * (d * t).sin())
+}
+
+fn soft(from: f32, to: f32, t: f32) -> f32 {
+    let x = ((t - from) / (to - from)).clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
 
 /// What a drop-down's content is drawn with. Positions are those of the finished menu.
 struct Menu {
@@ -279,7 +311,131 @@ impl Menu {
     }
 }
 
-/// A menu that pours out of `anchor` and ends up covering it; closing plays it backwards.
+/// The y of a rounded rect's top or bottom edge at `x`, and how steeply the edge runs there.
+fn edge_at(rect: Rect, radius: f32, x: f32, top: bool) -> (f32, f32) {
+    let r = radius.min(rect.width() / 2.0).min(rect.height() / 2.0).max(0.001);
+    let past = if x < rect.left() + r {
+        x - (rect.left() + r)
+    } else if x > rect.right() - r {
+        x - (rect.right() - r)
+    } else {
+        0.0
+    };
+    let past = past.max(-0.9 * r).min(0.9 * r);
+    let rise = (r * r - past * past).sqrt();
+    if top {
+        (rect.top() + r - rise, past / rise)
+    } else {
+        (rect.bottom() - r + rise, -past / rise)
+    }
+}
+
+/// One half of a drop's neck. Each side leaves the rounded `mass` along its edge, `base` out from
+/// `at`, and curves in to `tip`, `waist` out from it. A mesh, as egui only fills convex paths.
+#[allow(clippy::too_many_arguments)]
+fn neck_half(mass: Rect, radius: f32, top: bool, at: f32, base: f32, tip: egui::Pos2, waist: f32, feather: f32, color: Color32) -> egui::Mesh {
+    const STEPS: u32 = 20;
+    let toward = if top { -1.0 } else { 1.0 };
+    let side = |sign: f32| {
+        let x = (at + sign * base).max(mass.left() + 1.0).min(mass.right() - 1.0);
+        let (y, slope) = edge_at(mass, radius, x, top);
+        let y = y - toward; // starts a point inside the mass, so no seam shows
+        let end = pos2(tip.x + sign * waist, tip.y);
+        let turn = (y + slope * (end.x - x)).max(y.min(tip.y)).min(y.max(tip.y));
+        (sign, pos2(x, y), pos2(end.x, turn), end)
+    };
+    let sides = [side(-1.0), side(1.0)];
+    let mut mesh = egui::Mesh::default();
+    for i in 0..=STEPS {
+        let u = i as f32 / STEPS as f32;
+        let v = 1.0 - u;
+        for (sign, from, turn, end) in sides {
+            let point = pos2(
+                v * v * from.x + 2.0 * v * u * turn.x + u * u * end.x,
+                v * v * from.y + 2.0 * v * u * turn.y + u * u * end.y,
+            );
+            let along = (turn - from) * v + (end - turn) * u;
+            let mut out = vec2(along.y, -along.x).normalized();
+            if out == vec2(0.0, 0.0) {
+                out = vec2(sign, 0.0);
+            } else if out.x * sign + out.y * toward < 0.0 {
+                out = -out;
+            }
+            // a clear vertex outside each solid one softens the edge
+            mesh.colored_vertex(point + out * feather, Color32::TRANSPARENT);
+            mesh.colored_vertex(point, color);
+        }
+    }
+    for row in 0..STEPS {
+        let k = row * 4;
+        for (a, b) in [(0, 1), (1, 3), (3, 2)] {
+            mesh.add_triangle(k + a, k + b, k + a + 4);
+            mesh.add_triangle(k + b, k + b + 4, k + a + 4);
+        }
+    }
+    mesh
+}
+
+/// The round end of a neck's tip, a mesh like the neck so that it can be frosted like it.
+fn tip_disc(at: egui::Pos2, radius: f32, feather: f32, color: Color32) -> egui::Mesh {
+    const SIDES: u32 = 16;
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(at, color);
+    for i in 0..=SIDES {
+        let angle = i as f32 / SIDES as f32 * std::f32::consts::TAU;
+        let out = vec2(angle.cos(), angle.sin());
+        mesh.colored_vertex(at + out * radius, color);
+        mesh.colored_vertex(at + out * (radius + feather), Color32::TRANSPARENT);
+    }
+    for i in 0..SIDES {
+        let k = 1 + i * 2;
+        mesh.add_triangle(0, k, k + 2);
+        mesh.add_triangle(k, k + 1, k + 2);
+        mesh.add_triangle(k + 1, k + 3, k + 2);
+    }
+    mesh
+}
+
+/// The neck a drop-down's drop hangs by: liquid between what is left of the button (`blob`) and
+/// the drop (`body`). It thins, parts into two tips and draws back as `n` runs from 0 to 1.
+#[allow(clippy::too_many_arguments)]
+fn liquid_neck(blob: Rect, body: Rect, radius: f32, size: f32, up: bool, n: f32, feather: f32, color: Color32) -> Vec<egui::Mesh> {
+    const BREAK: f32 = 0.68;
+    const TIP: f32 = 2.0;
+    let (from, to) = if up { (blob.top(), body.bottom()) } else { (blob.bottom(), body.top()) };
+    if (to - from) * (if up { -1.0 } else { 1.0 }) <= 0.0 {
+        return Vec::new(); // the drop has not left the button yet
+    }
+    let x = blob.center().x;
+    let inset = (radius * 0.6).min(body.width() / 2.0);
+    let under = x.max(body.left() + inset).min(body.right() - inset);
+    let mid = pos2((x + under) / 2.0, (from + to) / 2.0);
+    let (base_a, base_b) = (size * 0.6, size * 0.85);
+    let half = |mass: Rect, radius: f32, top: bool, at: f32, base: f32, tip: egui::Pos2, waist: f32| {
+        neck_half(mass, radius, top, at, base, tip, waist, feather, color)
+    };
+    let blob_radius = blob.height() / 2.0;
+    if n < BREAK {
+        let waist = (base_a * 0.62 * (1.0 - soft(0.42, BREAK, n))).max(TIP);
+        return vec![
+            half(blob, blob_radius, up, x, base_a, mid, waist),
+            half(body, radius, !up, under, base_b, mid, waist),
+        ];
+    }
+    let gone = (n - BREAK) / (1.0 - BREAK);
+    let keep = 1.0 - gone;
+    let end = TIP * keep;
+    let tip_a = pos2(x + (mid.x - x) * keep, from + (mid.y - from) * keep);
+    let tip_b = pos2(under + (mid.x - under) * keep, to + (mid.y - to) * keep);
+    vec![
+        half(blob, blob_radius, up, x, base_a * (1.0 - 0.5 * gone), tip_a, end),
+        half(body, radius, !up, under, base_b * (1.0 - 0.5 * gone), tip_b, end),
+        tip_disc(tip_a, end, feather, color),
+        tip_disc(tip_b, end, feather, color),
+    ]
+}
+
+/// A menu that pours out of `anchor` and settles just below it; closing plays it backwards.
 /// `add` draws the content and returns true once something was chosen.
 fn liquid_menu(ctx: &egui::Context, p: Pal, id: egui::Id, anchor: Rect, size: egui::Vec2, open: &mut bool, add: impl FnOnce(&Menu) -> bool) {
     let key = id.with("drop");
@@ -289,34 +445,46 @@ fn liquid_menu(ctx: &egui::Context, p: Pal, id: egui::Id, anchor: Rect, size: eg
         t = 0.0;
     }
     let dt = (now - last).min(1.0 / 30.0) as f32;
-    t = if *open { (t + dt).min(0.36) } else { (t - dt * 1.5).max(0.0) };
+    // Closing skips the last of the settling and runs a little faster than opening.
+    t = if *open { (t + dt).min(0.6) } else { (t.min(0.45) - dt * 1.2).max(0.0) };
     if t <= 0.0 && !*open {
         ctx.data_mut(|d| d.remove::<(f32, f64)>(key));
+        frost::release(ctx, key);
         return;
     }
+    // Classic blur: the menu opens once there is a picture of what it will cover.
+    let shot = if frost::on() {
+        match frost::shot(ctx, key, (0, 0)) {
+            Poll::Pending => return,
+            Poll::Ready(shot) => shot,
+        }
+    } else {
+        None
+    };
     ctx.data_mut(|d| d.insert_temp(key, (t, now)));
-    if t < 0.36 || !*open {
+    if t < 0.6 || !*open {
         ctx.request_repaint();
     }
 
-    let i = DROP.iter().position(|f| f.0 >= t).unwrap_or(DROP.len() - 1).max(1);
-    let (a, b) = (DROP[i - 1], DROP[i]);
-    let m = ((t - a.0) / (b.0 - a.0)).clamp(0.0, 1.0);
-    let [kw, kh, fall, side, round] = [0usize, 1, 2, 3, 4].map(|k| a.1[k] + (b.1[k] - a.1[k]) * m);
+    let travel = rise(t, 16.0, 0.65);
+    let kw = rise(t - 0.03, 14.0, 0.82);
+    let kh = rise(t - 0.05, 13.0, 0.82);
+    let round = 1.0 - soft(0.2, 0.46, t);
 
     let screen = ctx.content_rect();
-    let up = anchor.top() + size.y > screen.bottom() - 8.0;
+    // The menu rests a little below its button, or above it when there is no room.
+    let up = anchor.bottom() + 8.0 + size.y > screen.bottom() - 8.0;
     let rightwards = anchor.right() - size.x < screen.left() + 8.0;
-    let place = |w: f32, h: f32, fall: f32, side: f32| {
-        let bh = anchor.height();
-        let x = if rightwards { anchor.left() - side * bh } else { anchor.right() + side * bh - w };
-        let y = if up { anchor.bottom() - fall * bh - h } else { anchor.top() + fall * bh };
+    let place = |w: f32, h: f32, travel: f32| {
+        let fall = (anchor.height() + 8.0) * travel;
+        let x = if rightwards { anchor.left() } else { anchor.right() - w };
+        let y = if up { anchor.bottom() - fall - h } else { anchor.top() + fall };
         Rect::from_min_size(pos2(x, y), vec2(w, h))
     };
     let w = anchor.width() + (size.x - anchor.width()) * kw;
     let h = anchor.height() + (size.y - anchor.height()) * kh;
-    let rect = place(w, h, fall, side);
-    let full = place(size.x, size.y, 0.0, 0.05);
+    let rect = place(w, h, travel);
+    let full = place(size.x, size.y, 1.0);
     let pill = w.min(h) / 2.0;
     let radius = (22.0 + (pill - 22.0) * round).clamp(0.0, 255.0);
     let corner = CornerRadius::same(radius as u8);
@@ -330,37 +498,49 @@ fn liquid_menu(ctx: &egui::Context, p: Pal, id: egui::Id, anchor: Rect, size: eg
         let shade = egui::Color32::from_black_alpha((90.0 * kw) as u8);
         let shadow = egui::epaint::Shadow { offset: [0, 10], blur: 34, spread: 0, color: shade };
         painter.add(shadow.as_shape(rect, corner));
-        // The drop still hangs from the button by a neck that thins and lets go.
-        let neck = (t > 0.07 && t < 0.17).then(|| (t - 0.07) / 0.1);
-        if let Some(n) = neck {
-            let left = Rect::from_center_size(anchor.center(), anchor.size() * (1.0 - 0.6 * n));
-            painter.rect_filled(left, CornerRadius::same((left.height() / 2.0) as u8), fill);
+        // The drop still hangs from the button by a liquid neck that thins, breaks and draws back.
+        let neck = (t > 0.04 && t < 0.30).then(|| (t - 0.04) / 0.26);
+        // Classic blur: the whole drop is one frosted piece, the same tint over the blurred window
+        // in the body, the neck and what is left on the button.
+        let tint = match &shot {
+            Some(_) => fill.gamma_multiply(if ui.visuals().dark_mode { 0.58 } else { 0.7 }),
+            None => fill,
+        };
+        let left = neck.map(|n| Rect::from_center_size(anchor.center(), anchor.size() * (1.0 - 0.6 * n)));
+        if let Some(left) = left {
+            let round = (left.height() / 2.0) as u8;
+            if let Some(shot) = &shot {
+                painter.add(shot.shape(left, round, cover));
+            }
+            painter.rect_filled(left, CornerRadius::same(round), tint);
         }
         if glass::get().is_some() {
             painter.add(glass::surface(rect, radius));
             painter.rect_filled(rect, corner, fill.gamma_multiply(0.7));
+        } else if let Some(shot) = &shot {
+            painter.add(shot.shape(rect, radius as u8, cover));
+            painter.rect_filled(rect, corner, tint);
         } else {
             painter.rect_filled(rect, corner, fill);
         }
         painter.rect_stroke(rect, corner, Stroke::new(1.0, p.line2.gamma_multiply(cover)), egui::StrokeKind::Inside);
-        if let Some(n) = neck {
-            let c = anchor.center();
-            let wa = anchor.height() * 0.35 * (1.0 - n);
-            let wb = rect.width() * 0.28 * (1.0 - n * 0.5);
-            let y = if up { rect.bottom() - h * 0.3 } else { rect.top() + h * 0.3 };
-            let button = [pos2(c.x - wa, c.y), pos2(c.x + wa, c.y)];
-            let drop = [pos2(rect.center().x - wb, y), pos2(rect.center().x + wb, y)];
-            let (top, bottom) = if up { (drop, button) } else { (button, drop) };
-            let points = vec![top[0], top[1], bottom[1], bottom[0]];
-            painter.add(egui::Shape::convex_polygon(points, fill, Stroke::NONE));
+        // The neck goes over the body's edge, so that no line shows where the two join.
+        if let Some((n, left)) = neck.zip(left) {
+            let feather = 1.0 / ui.ctx().pixels_per_point();
+            for mesh in liquid_neck(left, rect, radius, anchor.height(), up, n, feather, tint) {
+                if let Some(shot) = &shot {
+                    painter.add(shot.mesh(&mesh, cover));
+                }
+                painter.add(egui::Shape::mesh(mesh));
+            }
         }
-        let ready = *open && t > 0.27;
+        let ready = *open && t > 0.3;
         let menu = Menu {
             painter: painter.with_clip_rect(rect),
             rect,
             size,
-            blur: 7.0 * ((0.32 - t) / 0.15).clamp(0.0, 1.0),
-            alpha: ((t - 0.12) / 0.08).clamp(0.0, 1.0),
+            blur: 7.0 * (1.0 - soft(0.14, 0.44, t)),
+            alpha: soft(0.1, 0.3, t),
             hover: resp.hover_pos().filter(|_| ready),
             click: resp.interact_pointer_pos().filter(|_| ready && resp.clicked()),
         };
@@ -548,7 +728,10 @@ fn chip(ui: &egui::Ui, p: Pal, x: f32, right: bool, cy: f32, text: &str, dot: Op
             ui.painter().rect_stroke(r, CornerRadius::same(11), edge, egui::StrokeKind::Inside);
         }
     } else {
-        ui.painter().rect(r, CornerRadius::same(11), fill, edge, egui::StrokeKind::Inside);
+        // Over a picture, a chip that is not lit is frosted instead of nearly solid.
+        let blurred = frosted(ui.painter(), r, 11, p.surface.gamma_multiply(0.7));
+        let over = if blurred && !hot { Color32::TRANSPARENT } else { fill };
+        ui.painter().rect(r, CornerRadius::same(11), over, edge, egui::StrokeKind::Inside);
     }
     let mut at = left + 10.0;
     if let Some(d) = dot {
@@ -657,7 +840,10 @@ fn effect_tile(ui: &mut egui::Ui, p: Pal, board: &Board, e: &Effect, picked: boo
             painter.rect_stroke(rect, CornerRadius::same(14), edge, egui::StrokeKind::Inside);
         }
     } else {
-        painter.rect(rect, CornerRadius::same(14), fill, edge, egui::StrokeKind::Inside);
+        let lift = if picked || response.hovered() { p.surface2.gamma_multiply(0.8) } else { p.surface.gamma_multiply(0.7) };
+        let blurred = frosted(&painter, rect, 14, lift);
+        let over = if blurred && !picked { Color32::TRANSPARENT } else { fill };
+        painter.rect(rect, CornerRadius::same(14), over, edge, egui::StrokeKind::Inside);
     }
     let view = Rect::from_min_size(rect.min + vec2(7.0, 7.0), vec2(width - 14.0, (width - 14.0) / aspect));
     painter.rect_filled(view, CornerRadius::same(8), Color32::from_rgb(12, 14, 18));
@@ -860,7 +1046,9 @@ fn pill_btn(ui: &mut egui::Ui, p: Pal, label: &str, enabled: bool, filled: bool)
 /// A wide segmented control (Select / Brush, Solid / Gradient / Image, ...).
 fn wide_seg(ui: &mut egui::Ui, p: Pal, current: &mut usize, labels: &[&str], width: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(width, 42.0), Sense::hover());
-    ui.painter().rect_filled(rect, CornerRadius::same(21), p.bg);
+    if !frosted(ui.painter(), rect, 21, p.bg.gamma_multiply(0.7)) {
+        ui.painter().rect_filled(rect, CornerRadius::same(21), p.bg);
+    }
     let cell = (rect.width() - 8.0) / labels.len() as f32;
     if *current < labels.len() {
         let first = Rect::from_min_size(rect.min + vec2(4.0, 4.0), vec2(cell, 34.0));
@@ -899,7 +1087,9 @@ fn gradient_bar(painter: &egui::Painter, rect: Rect, a: [u8; 3], b: [u8; 3]) {
 /// English / Русский / العربية as one segmented control (the Arabic word is a picture).
 fn lang_seg(ui: &mut egui::Ui, p: Pal, current: &mut usize, arabic: Option<&egui::TextureHandle>) {
     let (rect, _) = ui.allocate_exact_size(vec2(300.0, 42.0), Sense::hover());
-    ui.painter().rect_filled(rect, CornerRadius::same(21), p.bg);
+    if !frosted(ui.painter(), rect, 21, p.bg.gamma_multiply(0.7)) {
+        ui.painter().rect_filled(rect, CornerRadius::same(21), p.bg);
+    }
     let cell = (rect.width() - 8.0) / 3.0;
     let names = ["English", "\u{420}\u{443}\u{441}\u{441}\u{43a}\u{438}\u{439}", ""];
     let first = Rect::from_min_size(rect.min + vec2(4.0, 4.0), vec2(cell, 34.0));
@@ -1067,6 +1257,7 @@ struct Live {
 }
 
 struct App {
+    bar: applybar::ApplyBar,
     page: usize,
     setpage: usize,
     board: usize,
@@ -1094,6 +1285,8 @@ struct App {
     palette_edit: Option<(usize, [u8; 3])>,
     bg: Option<(egui::TextureHandle, [f32; 2])>,
     bg_blur: Option<egui::TextureHandle>,
+    /// The background picture as Classic cards show it.
+    bg_frost: Option<egui::TextureHandle>,
     bg_path: String,
     saved: BTreeMap<String, String>,
     gif: Option<(String, gif::Frames)>,
@@ -1156,8 +1349,10 @@ impl App {
             note: String::new(),
             color_index: 0,
             palette_edit: None,
+            bar: Default::default(),
             bg: None,
             bg_blur: None,
+            bg_frost: None,
             bg_path: String::new(),
             saved: BTreeMap::new(),
             gif: None,
@@ -1233,12 +1428,18 @@ impl App {
         if path.is_empty() {
             self.bg = None;
             self.bg_blur = None;
+            self.bg_frost = None;
             self.bg_path.clear();
             return;
         }
         match image::open(&path) {
             Ok(img) => {
-                let rgba = img.thumbnail(1920, 1080).to_rgba8();
+                // Only shrink pictures larger than 4K, so big screens stay sharp.
+                let rgba = if img.width() > 3840 || img.height() > 2160 {
+                    img.thumbnail(3840, 2160).to_rgba8()
+                } else {
+                    img.to_rgba8()
+                };
                 let size = [rgba.width() as usize, rgba.height() as usize];
                 let pixels = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
                 let tex = ctx.load_texture("background", pixels, egui::TextureOptions::LINEAR);
@@ -1247,6 +1448,8 @@ impl App {
                 let small_size = [small.width() as usize, small.height() as usize];
                 let small_pixels = egui::ColorImage::from_rgba_unmultiplied(small_size, small.as_raw());
                 self.bg_blur = Some(ctx.load_texture("background-blur", small_pixels, egui::TextureOptions::LINEAR));
+                let soft = frost::soften(&img.thumbnail(320, 320).to_rgba8(), 4.0);
+                self.bg_frost = Some(ctx.load_texture("background-frost", soft, egui::TextureOptions::LINEAR));
                 self.bg = Some((tex, [size[0] as f32, size[1] as f32]));
                 self.bg_path = path;
             }
@@ -1266,6 +1469,7 @@ impl App {
                     self.playing = false;
                     self.live = Some(Live { label, view, battery, busy: false });
                     self.board = 0;
+                    self.bar.reset();
                     self.sync_from_view();
                     self.page = 0;
                     self.note.clear();
@@ -1273,7 +1477,9 @@ impl App {
                 link::Reply::Asleep => {
                     self.note = "The keyboard is asleep. Press a key on it, then search again.".to_owned();
                 }
+                link::Reply::Progress(done) => self.bar.progress(done),
                 link::Reply::Applied { view, ok, note } => {
+                    self.bar.finished(if ok { applybar::Outcome::Ok } else { applybar::Outcome::Warn });
                     if let Some(l) = self.live.as_mut() {
                         l.view = view;
                         l.busy = false;
@@ -1296,6 +1502,9 @@ impl App {
                 }
                 link::Reply::Failed(message) => {
                     if let Some(l) = self.live.as_mut() {
+                        if l.busy {
+                            self.bar.finished(applybar::Outcome::Bad);
+                        }
                         l.busy = false;
                     }
                     self.note = message;
@@ -1355,6 +1564,7 @@ impl App {
         if let Some(l) = self.live.as_mut() {
             l.busy = true;
         }
+        self.bar.started();
         self.link.send(link::Command::Apply(edit));
     }
 
@@ -1546,12 +1756,18 @@ impl App {
 
     fn stage(&mut self, ui: &mut egui::Ui, p: Pal, board: &Board, rect: Rect) {
         let painter = ui.painter_at(rect);
+        // Settings > Theme > Keyboard background (Classic): a card behind the keyboard.
+        if glass::get().is_none() && *self.flag("stagebg", false) && !frosted(&painter, rect, 20, p.surface.gamma_multiply(0.7)) {
+            painter.rect_filled(rect, CornerRadius::same(20), p.surface.gamma_multiply(0.58));
+        }
         glow(&painter, rect, self.glow);
         painter.rect_stroke(rect, CornerRadius::same(20), Stroke::new(1.0, p.line), egui::StrokeKind::Inside);
         let inner = Rect::from_min_max(rect.min + vec2(16.0, 14.0), rect.max - vec2(16.0, 44.0));
         self.keyboard(ui, p, board, inner);
         let seg = Rect::from_min_size(pos2(rect.right() - 132.0, rect.top() + 10.0), vec2(120.0, 26.0));
-        painter.rect_filled(seg, CornerRadius::same(13), p.bg.gamma_multiply(0.78));
+        if !frosted(&painter, seg, 13, p.surface.gamma_multiply(0.7)) {
+            painter.rect_filled(seg, CornerRadius::same(13), p.bg.gamma_multiply(0.78));
+        }
         let picture = *self.flag("picture", false);
         for (k, label) in ["Live", "Picture"].iter().enumerate() {
             let r = Rect::from_min_size(seg.min + vec2(2.0 + k as f32 * 58.0, 2.0), vec2(58.0, 22.0));
@@ -1660,7 +1876,7 @@ impl App {
         let tabs: Vec<(usize, &str)> = all.into_iter().filter(|t| t.0 != 3 || max).collect();
         let n = tabs.len() as f32;
         let track = Rect::from_center_size(pos2(rect.center().x, cy), vec2(n * 50.0 + (n - 1.0) * 2.0 + 8.0, 38.0));
-        glass::plate(&painter, track, 19, p.soft);
+        header_plate(&painter, track, 19, p);
         if let Some(k) = tabs.iter().position(|t| t.0 == self.page) {
             let first = Rect::from_min_size(track.min + vec2(4.0, 4.0), vec2(50.0, 30.0));
             let lit = glide(ui.ctx(), egui::Id::new("tab_at"), k, first, 52.0);
@@ -1690,6 +1906,10 @@ impl App {
             x -= 42.0;
             let resp = ui.interact(r, ui.id().with(("win", k)), Sense::click());
             let top = ui.painter();
+            let face = r.shrink2(vec2(1.0, 0.0));
+            if frosted(top, face, 8, p.surface.gamma_multiply(0.7)) {
+                top.rect_stroke(face, CornerRadius::same(8), Stroke::new(1.0, p.line), egui::StrokeKind::Inside);
+            }
             let mut color = p.text.gamma_multiply(0.72);
             if resp.hovered() {
                 let fill = if k == 0 { Color32::from_rgb(229, 72, 77) } else { p.soft };
@@ -1731,7 +1951,7 @@ impl App {
         x -= 8.0;
         let pill = Rect::from_min_size(pos2(x - 93.0, cy - 16.0), vec2(93.0, 32.0));
         x -= 101.0;
-        glass::plate(&painter, pill, 16, p.soft);
+        header_plate(&painter, pill, 16, p);
         painter.circle_stroke(pos2(pill.left() + 20.0, cy), 6.0, Stroke::new(1.4, p.text));
         painter.circle_stroke(pos2(pill.left() + 20.0, cy), 2.4, Stroke::new(1.4, p.text));
         painter.text(pos2(pill.left() + 34.0, cy), egui::Align2::LEFT_CENTER, "Support", FontId::proportional(12.5), p.text);
@@ -1742,7 +1962,7 @@ impl App {
         }
         let pill = Rect::from_min_size(pos2(x - 96.0, cy - 16.0), vec2(96.0, 32.0));
         x -= 104.0;
-        glass::plate(&painter, pill, 16, p.soft);
+        header_plate(&painter, pill, 16, p);
         let track = Rect::from_min_size(pos2(pill.left() + 12.0, cy - 4.0), vec2(38.0, 8.0));
         painter.rect_filled(track, CornerRadius::same(4), p.raise);
         let percent = match &self.live {
@@ -2298,8 +2518,8 @@ impl App {
             ui.add_space(side);
             ui.vertical(|ui| {
                 ui.set_width(width);
-                let tabs = ["Keyboard", "App", "Theme", "Debugging"];
-                wide_seg(ui, p, &mut self.setpage, &tabs, width.min(480.0));
+                let tabs = ["Keyboard", "App", "Theme", "About", "Debugging"];
+                wide_seg(ui, p, &mut self.setpage, &tabs, width.min(560.0));
                 ui.add_space(16.0);
                 let at = self.setpage;
                 turn(ui, "set-page", at, |ui| self.settings_body(ui, p));
@@ -2463,6 +2683,33 @@ impl App {
                     });
                 });
             }
+            3 => group(ui, p, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.label(RichText::new("Aula Control").size(22.0).strong());
+                    let version = format!("{} {}", tr("Version"), env!("CARGO_PKG_VERSION"));
+                    ui.label(RichText::new(version).size(12.0).color(p.muted));
+                    ui.add_space(8.0);
+                    ui.label(tr("A free, open-source app for AULA keyboards: lighting, battery, screen and per-key colours."));
+                    ui.add_space(12.0);
+                    let repo = LINKS[1].2;
+                    if pill_btn(ui, p, "Star on GitHub", true, true) {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(repo));
+                    }
+                    ui.label(RichText::new(tr("Enjoying the app? A star helps other people find it.")).size(12.0).color(p.muted));
+                    ui.add_space(10.0);
+                    if pill_btn(ui, p, "Report a problem", true, false) {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(format!("{repo}/issues")));
+                    }
+                    if pill_btn(ui, p, "Join Discord", true, false) {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(LINKS[0].2));
+                    }
+                    if pill_btn(ui, p, "Website", true, false) {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(LINKS[2].2));
+                    }
+                    ui.add_space(8.0);
+                    ui.label(RichText::new(tr("Unofficial and not affiliated with AULA.")).size(12.0).color(p.muted));
+                });
+            }),
             _ => self.debugging(ui, p),
         }
     }
@@ -2926,6 +3173,30 @@ impl App {
     }
 }
 
+impl App {
+    /// The floating "Unsaved changes" bar, on every page of a keyboard.
+    fn apply_bar(&mut self, ctx: &egui::Context, p: Pal, dark: bool) {
+        if self.page >= 6 {
+            self.bar.reset();
+            return;
+        }
+        let edit = self.pending_edit();
+        let busy = self.live.as_ref().is_some_and(|l| l.busy);
+        match self.bar.show(ctx, p, dark, edit.as_ref(), busy) {
+            applybar::Press::Apply => {
+                if let Some(edit) = edit {
+                    self.send_edit(edit);
+                }
+            }
+            applybar::Press::Revert => {
+                self.palette_edit = None;
+                self.sync_from_view();
+            }
+            applybar::Press::Nothing => {}
+        }
+    }
+}
+
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let dark = match self.theme {
@@ -2946,6 +3217,7 @@ impl eframe::App for App {
         let back = ui.ctx().layer_painter(egui::LayerId::background());
         back.rect_filled(screen, 0.0, p.bg);
         let mut cover = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        let opacity = (self.picks.get("opacity").copied().unwrap_or(50).min(100) as f32 * 2.55) as u8;
         if let Some((tex, size)) = &self.bg {
             let image_aspect = size[0] / size[1];
             let window_aspect = screen.width() / screen.height();
@@ -2956,8 +3228,7 @@ impl eframe::App for App {
                 let w = window_aspect / image_aspect;
                 Rect::from_min_max(pos2((1.0 - w) / 2.0, 0.0), pos2((1.0 + w) / 2.0, 1.0))
             };
-            let alpha = (self.picks.get("opacity").copied().unwrap_or(50).min(100) as f32 * 2.55) as u8;
-            back.image(tex.id(), screen, cover, Color32::from_white_alpha(alpha));
+            back.image(tex.id(), screen, cover, Color32::from_white_alpha(opacity));
         }
         let setting = |key: &str, default: usize| self.picks.get(key).copied().unwrap_or(default) as f32;
         let glass_state = glass::Glass {
@@ -2970,7 +3241,16 @@ impl eframe::App for App {
             rim: setting("glass_rim", 0),
             dark,
         };
-        glass::set(if setting("style", 0) as usize == 1 { Some(glass_state) } else { None });
+        let liquid = setting("style", 0) as usize == 1;
+        glass::set(liquid.then_some(glass_state));
+        let classic_blur = !liquid && self.flags.get("blur").copied().unwrap_or(true);
+        frost::set(classic_blur.then(|| frost::Page {
+            picture: self.bg.as_ref().and(self.bg_frost.as_ref()).map(|t| t.id()),
+            window: screen,
+            uv: cover,
+            opacity,
+            color: p.bg,
+        }));
         let frame = egui::Frame::new().fill(Color32::TRANSPARENT).inner_margin(Margin::symmetric(22, 0));
         egui::CentralPanel::default().frame(frame).show(ui, |ui| {
             if self.page >= 6 {
@@ -2989,35 +3269,20 @@ impl eframe::App for App {
             let (_, stage) = ui.allocate_space(vec2(ui.available_width(), height));
             self.stage(ui, p, board, stage);
             ui.add_space(14.0);
-            if self.page == 0 {
-                if let Some(edit) = self.pending_edit() {
-                    let busy = self.live.as_ref().is_some_and(|l| l.busy);
-                    group(ui, p, |ui| {
-                        ui.horizontal(|ui| {
-                            let text = if busy { tr("Writing to the keyboard...") } else { tr("Unsaved changes") };
-                            ui.label(RichText::new(tr(text)).size(14.0).strong());
-                            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                                if pill_btn(ui, p, "Apply to keyboard", !busy, true) {
-                                    self.send_edit(edit.clone());
-                                }
-                                if pill_btn(ui, p, "Revert", !busy, false) {
-                                    self.palette_edit = None;
-                                    self.sync_from_view();
-                                }
-                            });
-                        });
-                    });
-                }
-            }
             if !self.note.is_empty() {
                 ui.label(RichText::new(self.note.clone()).size(12.5).color(p.muted));
             }
             ui.add_space(4.0);
-            egui::ScrollArea::vertical().show(ui, |ui| {
+            let scrolled = egui::ScrollArea::vertical().show(ui, |ui| {
                 let at = self.page;
                 turn(ui, "page", at, |ui| self.page(ui, p, board));
+                if self.bar.is_up() {
+                    ui.add_space(applybar::CLEARANCE);
+                }
             });
+            self.bar.behind = (self.page * 16 + self.setpage, scrolled.state.offset.y.round() as i32);
         });
+        self.apply_bar(ui.ctx(), p, dark);
         let snap = self.snapshot();
         if snap != self.saved {
             let _ = settings::save(&snap);
@@ -3026,11 +3291,34 @@ impl eframe::App for App {
     }
 }
 
+/// Windows' own frame and shadow for the frameless window: DWM draws them once the frame
+/// reaches 1 px into the window.
+#[cfg(windows)]
+fn extend_window_frame(hwnd: isize) {
+    /// The Win32 `MARGINS` struct.
+    #[repr(C)]
+    struct Margins {
+        left: i32,
+        right: i32,
+        top: i32,
+        bottom: i32,
+    }
+    #[link(name = "dwmapi")]
+    unsafe extern "system" {
+        fn DwmExtendFrameIntoClientArea(hwnd: isize, margins: *const Margins) -> i32;
+    }
+    let margins = Margins { left: 1, right: 1, top: 1, bottom: 1 };
+    // SAFETY: `hwnd` is our own open window, and `margins` outlives the call.
+    unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) };
+}
+
 fn main() -> eframe::Result {
     let title = format!("Aula Control Rust {VERSION} (beta)");
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(title)
+            // The same icon as the current app, for the taskbar and Alt+Tab.
+            .with_icon(eframe::icon_data::from_png_bytes(include_bytes!("../../../../assets/icon.png")).expect("assets/icon.png is a PNG"))
             .with_decorations(false)
             .with_inner_size([1200.0, 800.0])
             .with_min_inner_size([980.0, 660.0]),
@@ -3039,6 +3327,24 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Aula Control Rust",
         options,
-        Box::new(|cc| Ok(Box::new(App::new(&cc.egui_ctx)))),
+        Box::new(|cc| {
+            // Our frameless window gets winit's "undecorated shadow", which moves the drawing
+            // area down 1 px. Windows then stretches every frame to fit and all of it blurs.
+            // Turning it off also loses the frame and round corners, so ask Windows for those
+            // directly: neither call moves the drawing area.
+            #[cfg(windows)]
+            if let Some(window) = cc.winit_window() {
+                use winit::platform::windows::{CornerPreference, WindowExtWindows};
+                use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+                window.set_undecorated_shadow(false);
+                window.set_corner_preference(CornerPreference::Round);
+                if let Ok(handle) = window.window_handle()
+                    && let RawWindowHandle::Win32(win32) = handle.as_raw()
+                {
+                    extend_window_frame(win32.hwnd.get());
+                }
+            }
+            Ok(Box::new(App::new(&cc.egui_ctx)))
+        }),
     )
 }

@@ -115,6 +115,9 @@
     owner = null;
   }
 
+  // The About page's buttons open their links the same way.
+  for (const b of document.querySelectorAll('[data-open]')) b.addEventListener('click', () => choose(b.dataset.open));
+
   async function choose(id) {
     close(true);
     const host = window.aulaHost;

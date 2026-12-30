@@ -2638,7 +2638,7 @@
   const TAB_ORDER = ['lighting', 'perkey', 'keys', 'tft', 'battery', 'settings'];
 
   // Settings has four pages: Keyboard, App, Theme and Debugging (always last). It opens on Keyboard; the page is not saved.
-  const SET_PAGES = ['keyboard', 'app', 'theme', 'debug'];
+  const SET_PAGES = ['keyboard', 'app', 'theme', 'about', 'debug'];
   let setPage = 'keyboard';
   function renderSettingsPage() {
     const seg = $('#segSetPage');
@@ -3442,6 +3442,7 @@
       }
       host.version().then((v) => {
         $('#verText').textContent = ` ${v}`;
+        $('#aboutVer').textContent = v;
       });
 
       // Window buttons are drawn by the page (the window has no native title bar).

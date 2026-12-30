@@ -1145,3 +1145,13 @@ html.frost, html.frost body { background: transparent; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .rgb-bar, .rl-pulse, .rl-glow, .bat-bar i::after, .rip, .tx-pk, .tx-scan, .tx-wave, .tx-lane { display: none; }
 }
+
+/* Settings → About */
+#segSetPage { grid-template-columns: repeat(5, 1fr); }
+.set.about { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.set.about h2, .set.about p { margin: 0; }
+.about-ver, .about-hint { font-size: 12px; opacity: 0.65; }
+.about-star { display: inline-flex; align-items: center; gap: 8px; margin-top: 6px; padding-inline: 22px; }
+.about-star .ico { width: 18px; height: 18px; fill: #ffd33d; stroke: #ffd33d; }
+.about-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.about-ver:has(#aboutVer:empty) { display: none; } /* a plain browser has no version to show */

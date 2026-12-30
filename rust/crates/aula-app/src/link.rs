@@ -58,6 +58,8 @@ pub enum Reply {
     Found(Vec<FoundInfo>),
     Connected { label: &'static str, view: LedView, battery: Option<u8> },
     Asleep,
+    /// How much of the change has gone out, from 0 to 1.
+    Progress(f32),
     Applied { view: LedView, ok: bool, note: String },
     Failed(String),
     Battery(Option<u8>),
@@ -126,7 +128,7 @@ trait Device: Send {
     fn connect(&mut self) -> Result<Probe, Fail>;
     fn view(&self) -> Option<LedView>;
     fn battery(&self) -> Option<u8>;
-    fn apply(&mut self, edit: &Edit) -> Result<(bool, String), Fail>;
+    fn apply(&mut self, edit: &Edit, progress: &mut dyn FnMut(f32)) -> Result<(bool, String), Fail>;
     fn poll(&mut self) -> Poll;
     fn live(&mut self, rgb: &[[u8; 3]]) -> Result<(), Fail>;
 }
@@ -144,7 +146,7 @@ impl<L: Link + Send> Device for Engine<L> {
         self.battery
     }
 
-    fn apply(&mut self, edit: &Edit) -> Result<(bool, String), Fail> {
+    fn apply(&mut self, edit: &Edit, progress: &mut dyn FnMut(f32)) -> Result<(bool, String), Fail> {
         if let Some(mode) = edit.mode {
             if !self.set_effect(mode) {
                 return Err(Fail::Other("The app does not know that effect.".to_owned()));
@@ -165,7 +167,7 @@ impl<L: Link + Send> Device for Engine<L> {
         if let Some(v) = edit.sleep {
             self.set_sleep_value(f64::from(v));
         }
-        let report = Engine::apply(self)?;
+        let report = self.apply_reporting(progress)?;
         let note = if report.unverified.is_empty() { String::new() } else { "Could not read it back to check.".to_owned() };
         Ok((report.ok && report.mode_ok, note))
     }
@@ -285,7 +287,7 @@ fn worker(cmds: Receiver<Command>, replies: Sender<Reply>, ctx: egui::Context) {
                     say(Reply::Playing(false));
                 }
                 if let Some(d) = device.as_mut() {
-                    match d.apply(&edit) {
+                    match d.apply(&edit, &mut |done| say(Reply::Progress(done))) {
                         Ok((ok, note)) => match d.view() {
                             Some(view) => say(Reply::Applied { view, ok, note }),
                             None => say(Reply::Failed("The keyboard sent nothing usable.".to_owned())),
