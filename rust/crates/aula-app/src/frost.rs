@@ -10,6 +10,7 @@ use eframe::egui::{
     self, Color32, CornerRadius, Mesh, Pos2, Rect, Shape, TextureHandle, TextureId, epaint::RectShape, pos2,
 };
 use std::cell::Cell;
+use std::sync::{Arc, Mutex};
 use std::task::Poll;
 
 /// The page behind everything while Classic blur is on.
@@ -108,9 +109,13 @@ impl Shot {
     }
 }
 
+/// Where the screenshot lands once the window's pixels have been read.
+type Arrival = Arc<Mutex<Option<Arc<egui::ColorImage>>>>;
+
 #[derive(Clone)]
 struct Slot {
     asked: f64,
+    arrival: Arrival,
     /// `None` while the picture is on its way.
     shot: Option<Option<Shot>>,
     behind: (usize, i32),
@@ -129,9 +134,16 @@ pub fn shot(ctx: &egui::Context, id: egui::Id, behind: (usize, i32)) -> Poll<Opt
     let mut slot = match ctx.data(|d| d.get_temp::<Slot>(key)).filter(|s| frame <= s.seen + 1) {
         Some(slot) => slot,
         None => {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::new(key)));
+            let arrival = Arrival::default();
+            let to = arrival.clone();
+            ctx.request_screenshot(move |image| {
+                if let Ok(mut landed) = to.lock() {
+                    *landed = Some(image);
+                }
+            });
             Slot {
                 asked: now,
+                arrival,
                 shot: None,
                 behind,
                 seen: frame,
@@ -141,15 +153,7 @@ pub fn shot(ctx: &egui::Context, id: egui::Id, behind: (usize, i32)) -> Poll<Opt
     slot.seen = frame;
     match &slot.shot {
         None => {
-            let image = ctx.input(|i| {
-                i.events.iter().find_map(|e| match e {
-                    egui::Event::Screenshot { user_data, image, .. } => {
-                        let ours = user_data.data.as_ref().and_then(|d| d.downcast_ref::<egui::Id>()) == Some(&key);
-                        ours.then(|| image.clone())
-                    }
-                    _ => None,
-                })
-            });
+            let image = slot.arrival.lock().ok().and_then(|mut landed| landed.take());
             if let Some(image) = image {
                 (slot.shot, slot.behind) = (Some(frosted(ctx, &image, window)), behind);
             } else {

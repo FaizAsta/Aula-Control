@@ -3280,7 +3280,7 @@ impl eframe::App for App {
                     ui.add_space(applybar::CLEARANCE);
                 }
             });
-            self.bar.behind = (self.page * 16 + self.setpage, scrolled.state.offset.y.round() as i32);
+            self.bar.behind = (self.page * 16 + self.setpage, scrolled.state.offset().y.round() as i32);
         });
         self.apply_bar(ui.ctx(), p, dark);
         let snap = self.snapshot();
