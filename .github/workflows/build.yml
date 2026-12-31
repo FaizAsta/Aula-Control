@@ -27,6 +27,8 @@ name: Build and release
 # Check only: builds just the Rust app (from the newest zip, without committing it) and publishes nothing.
 # The Rust app has its own job; if it fails, the normal release is still published.
 #
+# If any job fails, download "build-errors" (build-errors.txt) from the run's Artifacts.
+#
 # With no zip in main's top folder it builds main as it is (with the version you typed).
 
 on:
@@ -331,7 +333,7 @@ jobs:
           } > "$RUNNER_TEMP/release-body.md"
           echo "--- release text ---"; cat "$RUNNER_TEMP/release-body.md"; echo "--------------------"
           # The Rust file goes up last and on its own, with a beta label. Cargo.lock is not released.
-          FILES=$(find artifacts -type f ! -path 'artifacts/rust*')
+          FILES=$(find artifacts -type f ! -path 'artifacts/rust*' ! -name build-errors.txt)
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" $FILES --clobber
             # A text typed now replaces the one on the release page. With nothing typed, a text that is already on the release
@@ -384,3 +386,35 @@ jobs:
           git rm -q "$ZIP"
           git commit -q -m "Move $ZIP to the dev branch"
           git push origin HEAD:main
+
+  errors:
+    # Puts the full log of every failed job into one text file.
+    needs: [extract, windows, linux, rust, release, archive]
+    if: ${{ !cancelled() && contains(needs.*.result, 'failure') }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      - name: Write build-errors.txt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          API="repos/$GITHUB_REPOSITORY/actions"
+          {
+            echo "Version: $VERSION"
+            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            gh api "$API/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+              --jq '.jobs[] | select(.conclusion == "failure") | "\(.id)\t\(.name)\t\([.steps[] | select(.conclusion == "failure") | .name] | join(", "))"' |
+            while IFS=$'\t' read -r id name step; do
+              printf '\n===== %s (failed step: %s) =====\n' "$name" "$step"
+              gh api "$API/jobs/$id/logs" | sed -E 's/^\xEF\xBB\xBF//; s/^[0-9-]+T[0-9:.]+Z //; s/\x1b\[[0-9;]*m//g' \
+                || echo "Could not read this log."
+            done
+          } > build-errors.txt
+          echo "Something failed. Download build-errors from the Artifacts of this run." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-errors
+          path: build-errors.txt
+          overwrite: true
