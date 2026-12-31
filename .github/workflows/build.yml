@@ -272,16 +272,25 @@ jobs:
         working-directory: rust
         env:
           AULA_VERSION: ${{ needs.extract.outputs.version || inputs.version }}
+          CARGO_TERM_COLOR: never
         run: |
-          rustup update stable --no-self-update
-          rustup default stable
-          rustup component add rustfmt clippy
-          cargo fmt --all -- --check || echo "::warning::cargo fmt would change some files."
-          cargo clippy --workspace --all-targets
-          cargo test --workspace --no-fail-fast
-          cargo build --release
-          mkdir -p ../rust-out
-          cp target/release/aula-control-rust.exe ../rust-out/Aula-Control-Rust-Portable.exe
+          {
+            rustup update stable --no-self-update
+            rustup default stable
+            rustup component add rustfmt clippy
+            cargo fmt --all -- --check || echo "::warning::cargo fmt would change some files."
+            cargo clippy --workspace --all-targets
+            cargo test --workspace --no-fail-fast
+            cargo build --release
+            mkdir -p ../rust-out
+            cp target/release/aula-control-rust.exe ../rust-out/Aula-Control-Rust-Portable.exe
+          } 2>&1 | tee ../rust-log.txt
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: rust-log
+          path: rust-log.txt
+          overwrite: true
       - uses: actions/upload-artifact@v4
         with:
           name: rust
@@ -395,6 +404,10 @@ jobs:
     permissions:
       actions: read
     steps:
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: rust-log
       - name: Write build-errors.txt
         env:
           GH_TOKEN: ${{ github.token }}
@@ -408,9 +421,12 @@ jobs:
               --jq '.jobs[] | select(.conclusion == "failure") | "\(.id)\t\(.name)\t\([.steps[] | select(.conclusion == "failure") | .name] | join(", "))"' |
             while IFS=$'\t' read -r id name step; do
               printf '\n===== %s (failed step: %s) =====\n' "$name" "$step"
-              gh api "$API/jobs/$id/logs" | sed -E 's/^\xEF\xBB\xBF//; s/^[0-9-]+T[0-9:.]+Z //; s/\x1b\[[0-9;]*m//g' \
-                || echo "Could not read this log."
+              curl -sSfL -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/$API/jobs/$id/logs" 2>&1 | sed -E 's/^\xEF\xBB\xBF//; s/^[0-9-]+T[0-9:.]+Z //; s/\x1b\[[0-9;]*m//g'
             done
+            if [ -f rust-log.txt ]; then
+              printf '\n===== Rust build: full output =====\n'
+              cat rust-log.txt
+            fi
           } > build-errors.txt
           echo "Something failed. Download build-errors from the Artifacts of this run." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
