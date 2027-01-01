@@ -42,7 +42,9 @@ pub fn adjust(frames: &Frames, bright: u32, speed: u32) -> Frames {
     frames
         .iter()
         .map(|(ms, keys)| {
-            let keys = keys.iter().map(|c| c.map(|v| (u32::from(v) * bright / 100) as u8));
+            let keys = keys
+                .iter()
+                .map(|c| c.map(|v| (u32::from(v) * bright / 100) as u8));
             ((ms * 100 / speed.max(1)).max(1), keys.collect())
         })
         .collect()

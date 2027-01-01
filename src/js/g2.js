@@ -20,7 +20,11 @@
 (function (root) {
   'use strict';
 
-  const RECT_K = 1.6; // n = 3.03: a visibly smoother corner, still close to the size of the round one
+  const RECT_K = 1.32; // n = 2.5: measured from the reference phone menus, a soft, very round corner that eases out of the straight edge
+  // The most a box is rounded, as a share of its shorter side. The big radii of css/glass-g2.css are held to this (js/glass.js fitCorners),
+  // so a short card stays a rounded box and never turns into an almost-pill.
+  const FIT = 0.34;
+  const fit = (w, h) => Math.floor(Math.min(w, h) * FIT);
   const RECT_N = Math.pow(2, RECT_K);
 
   // What a corner of `radius` on a w x h box is: 'none' (no corner), 'rect', 'cap' or 'circle'. The radius is the CSS one, so a value
@@ -100,7 +104,7 @@
     return out;
   }
 
-  const api = { RECT_K, RECT_N, kindOf, exponent, css, supported, edge };
+  const api = { RECT_K, RECT_N, FIT, fit, kindOf, exponent, css, supported, edge };
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.AulaG2 = api;
 })(typeof window !== 'undefined' ? window : null);

@@ -9,7 +9,9 @@ use std::thread::sleep;
 use std::time::Duration;
 
 fn sample_led() -> Vec<u8> {
-    let mut led: Vec<u8> = (0..p::LED_SIZE).map(|i| ((i * 7 + 3) & 255) as u8).collect();
+    let mut led: Vec<u8> = (0..p::LED_SIZE)
+        .map(|i| ((i * 7 + 3) & 255) as u8)
+        .collect();
     led[0x7e] = 0x5a;
     led[0x7f] = 0xa5;
     led[p::OFF_MODE] = 3;
@@ -70,7 +72,11 @@ impl MockDongle {
         let total = usize::from(f.total);
         let parts = self.partial.entry(f.cmd).or_default();
         parts.insert(usize::from(f.idx), f.data.clone());
-        let joined = if p::has_all_parts(parts, total) { Some(p::join_parts(parts, total)) } else { None };
+        let joined = if p::has_all_parts(parts, total) {
+            Some(p::join_parts(parts, total))
+        } else {
+            None
+        };
         if let Some(data) = joined {
             self.partial.remove(&f.cmd);
             match f.cmd {
@@ -84,7 +90,8 @@ impl MockDongle {
         if self.drop_acks > 0 {
             self.drop_acks -= 1;
         } else {
-            self.pending.push_back(p::build_packet(f.cmd, f.total, f.idx, 0, &[]).to_vec());
+            self.pending
+                .push_back(p::build_packet(f.cmd, f.total, f.idx, 0, &[]).to_vec());
         }
     }
 }
@@ -127,7 +134,9 @@ impl PacketIo for MockDongle {
                 self.answer(f.cmd, &d, 0);
             }
             p::cmd::GET_ONLINE => self.answer(f.cmd, &[1], 0),
-            p::cmd::SET_LED | p::cmd::SET_RGBTAB | p::cmd::SET_COLORS | p::cmd::SET_MATRIX => self.accept(&f),
+            p::cmd::SET_LED | p::cmd::SET_RGBTAB | p::cmd::SET_COLORS | p::cmd::SET_MATRIX => {
+                self.accept(&f)
+            }
             p::cmd::SAVE => self.saved += 1,
             _ => {}
         }
@@ -169,7 +178,9 @@ impl MockCable {
     }
 
     fn respond(&mut self, cmd: u8, data: &[u8], sub: u8) {
-        self.reply = p::build_feature(cmd, data.len() as u16, data, sub).ok().map(|a| a.to_vec());
+        self.reply = p::build_feature(cmd, data.len() as u16, data, sub)
+            .ok()
+            .map(|a| a.to_vec());
     }
 }
 

@@ -13,3 +13,61 @@ html.glass .ag-panel > .ag-lit,
 html.glass .ag-panel > .rip {
   corner-shape: inherit;
 }
+
+/* ---- Rounder corners. A superellipse of n = 2.5 (js/g2.js RECT_K = 1.32) with a much bigger radius. Pills, capsules and circles keep
+   their round ends. --ag-fit is the most a box of that size may be rounded (js/glass.js fitCorners, 34% of its shorter side). */
+@property --ag-fit {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 999px;
+}
+html.glass {
+  --r-group: 34px; /* big boxes; also what the card resize handle follows (js/widgets.js) */
+  --r-tile: 24px;
+  --r-ctl: 15px;
+}
+html.glass :is(.group, .help-body, .stage, .mx-exp, .eff-top) { border-radius: min(var(--r-group), var(--ag-fit)); }
+html.glass :is(.effect, .toast) { border-radius: min(26px, var(--ag-fit)); }
+html.glass :is(.hm-dev, .upd-card) { border-radius: min(40px, var(--ag-fit)); }
+html.glass .lp-card { border-radius: min(32px, var(--ag-fit)); }
+html.glass .sp-card { border-radius: min(28px, var(--ag-fit)); }
+/* menus: the extra padding keeps the round items clear of the menu's corner */
+html.glass :is(.sel-pop, .sup-pop) { padding: 6px; border-radius: 34px; }
+html.glass .sel-pop:not(:has(.sel-item ~ .sel-item ~ .sel-item)) { border-radius: 25px; }
+
+/* small boxes, and the boxes inside a card (rounded to sit evenly inside its corner) */
+html.glass .sup-item { border-radius: 15px; }
+html.glass .sup-ico { border-radius: 11px; }
+html.glass .effect canvas { border-radius: 16px; }
+html.glass .ka-key { border-radius: 12px; }
+html.glass .hm-dev-ico { border-radius: 13px; }
+html.glass .bg-tile-pic { border-radius: 20px; }
+html.glass .sp-shot { border-radius: 34px; }
+html.glass .sp-opts { border-radius: 30px; }
+html.glass .pk-img-stage { border-radius: 28px; }
+html.glass :is(.mx-cover, .gif-pick, .gif-add, .upd-notes pre) { border-radius: 18px; }
+html.glass .gif-thumb { border-radius: 10px; }
+
+/* the same curve for the boxes glass.js does not paint */
+html.glass :is(.sup-item, .sup-ico, .effect canvas, .hm-dev-ico, .bg-tile-pic, .sp-shot, .sp-opts, .pk-img-stage, .mx-cover, .gif-pick,
+  .gif-add, .gif-thumb, .upd-notes pre, .iface, .cap-tail, .wg-tray, .wgrid > .block.wg) {
+  corner-shape: superellipse(1.32);
+}
+html.glass .stage > .stage-tx {
+  corner-shape: inherit;
+}
+
+/* ---- Dropdowns use the Rust app's glass (glass.rs draw, frost.rs): a 9px blur, a plain black (light: white) veil that follows
+   Transparency, a thin rim that follows Rim thickness, and its shadow. */
+html.glass .sel-item { border-radius: 12px; corner-shape: superellipse(1.32); }
+@media (prefers-reduced-transparency: no-preference) {
+  html.glass:not(.lite) :is(.sel-pop, .sup-pop).ag {
+    backdrop-filter: blur(9px) var(--ag-filter, blur(0px)) saturate(1.45) !important;
+    background: rgb(0 0 0 / calc(0.235 * var(--ag-tint, 1) + 0.235 * var(--ag-solid, 0))) !important;
+    box-shadow: inset 0 0 0 calc(1px + var(--ag-rimk, 0) * 3px) rgb(255 255 255 / 0.27), 0 10px 34px rgb(0 0 0 / 0.35) !important;
+  }
+  html.glass[data-theme="light"]:not(.lite) :is(.sel-pop, .sup-pop).ag {
+    background: rgb(255 255 255 / calc(0.294 * var(--ag-tint, 1) + 0.294 * var(--ag-solid, 0))) !important;
+    box-shadow: inset 0 0 0 calc(1px + var(--ag-rimk, 0) * 3px) rgb(255 255 255 / 0.43), 0 10px 34px rgb(0 0 0 / 0.35) !important;
+  }
+}

@@ -10,7 +10,9 @@ fn hex(b: &[u8]) -> String {
 }
 
 fn unhex(s: &str) -> Vec<u8> {
-    (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect()
+    (0..s.len() / 2)
+        .map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap())
+        .collect()
 }
 
 fn trimmed(b: &[u8]) -> String {
@@ -31,27 +33,83 @@ fn join(c: [u8; 3]) -> String {
 
 const PACKETS: &[(u8, u8, u8, u8, &str, &str)] = &[
     (4, 1, 0, 4, "", "130401000400000000000000000000000000001c"),
-    (68, 3, 1, 14, "0102030405060708090a0b0c0d0e", "134403010e0102030405060708090a0b0c0d0ed2"),
-    (10, 1, 0, 4, "07", "130a010004070000000000000000000000000029"),
-    (65, 255, 255, 255, "c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadb", "1341ffffffc8c9cacbcccdcecfd0d1d2d3d4d59c"),
-    (136, 2, 0, 16, "ffffff", "1388020010ffffff0000000000000000000000aa"),
-    (1, 127, 3, 46, "050e172029323b444d56", "13017f032e050e172029323b444d56000000008b"),
+    (
+        68,
+        3,
+        1,
+        14,
+        "0102030405060708090a0b0c0d0e",
+        "134403010e0102030405060708090a0b0c0d0ed2",
+    ),
+    (
+        10,
+        1,
+        0,
+        4,
+        "07",
+        "130a010004070000000000000000000000000029",
+    ),
+    (
+        65,
+        255,
+        255,
+        255,
+        "c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadb",
+        "1341ffffffc8c9cacbcccdcecfd0d1d2d3d4d59c",
+    ),
+    (
+        136,
+        2,
+        0,
+        16,
+        "ffffff",
+        "1388020010ffffff0000000000000000000000aa",
+    ),
+    (
+        1,
+        127,
+        3,
+        46,
+        "050e172029323b444d56",
+        "13017f032e050e172029323b444d56000000008b",
+    ),
 ];
 
 const NORMALIZE: &[(&str, &str)] = &[
-    ("130104070a0d101316191c1f2225282b2e313437", "130104070a0d101316191c1f2225282b2e313437"),
+    (
+        "130104070a0d101316191c1f2225282b2e313437",
+        "130104070a0d101316191c1f2225282b2e313437",
+    ),
     ("0104070a0d101316191c1f2225282b2e3134373a", "null"),
-    ("02070c11161b20252a2f34393e43484d52575c", "1302070c11161b20252a2f34393e43484d52575c"),
+    (
+        "02070c11161b20252a2f34393e43484d52575c",
+        "1302070c11161b20252a2f34393e43484d52575c",
+    ),
     ("000102030405060708090a0b0c0d0e0f1011", "null"),
     ("000102030405060708090a0b0c0d0e0f1011121314", "null"),
-    ("13000102030405060708090a0b0c0d0e0f1011", "1313000102030405060708090a0b0c0d0e0f1011"),
+    (
+        "13000102030405060708090a0b0c0d0e0f1011",
+        "1313000102030405060708090a0b0c0d0e0f1011",
+    ),
 ];
 
 const FRAGMENTS: &[(&str, &str)] = &[
-    ("134403010e0102030405060708090a0b0c0d0ed2", "68|0|3|1|0|14|0102030405060708090a0b0c0d0e"),
-    ("13c4830225090b0d0f11131517191b1d1f2123b5", "68|1|3|2|2|5|090b0d0f11"),
-    ("130a010004070000000000000000000000000029", "10|0|1|0|0|4|07000000"),
-    ("13418000ff030a11181f262d343b424950575e7a", "65|1|0|0|15|14|030a11181f262d343b424950575e"),
+    (
+        "134403010e0102030405060708090a0b0c0d0ed2",
+        "68|0|3|1|0|14|0102030405060708090a0b0c0d0e",
+    ),
+    (
+        "13c4830225090b0d0f11131517191b1d1f2123b5",
+        "68|1|3|2|2|5|090b0d0f11",
+    ),
+    (
+        "130a010004070000000000000000000000000029",
+        "10|0|1|0|0|4|07000000",
+    ),
+    (
+        "13418000ff030a11181f262d343b424950575e7a",
+        "65|1|0|0|15|14|030a11181f262d343b424950575e",
+    ),
 ];
 
 const CHUNKS: &[(usize, &str)] = &[
@@ -77,8 +135,24 @@ const FEATURE_BUILD: &[(u8, u16, usize, usize, usize, u8, &str)] = &[
     (4, 128, 0, 1, 0, 0, "06040000010080"),
     (132, 128, 0, 1, 0, 0, "06840000010080"),
     (3, 512, 8, 1, 1, 2, "06030200010000020102030405060708"),
-    (6, 378, 378, 3, 1, 0, "0606000001007a010104070a0d101316191c1f2225282b2e3134373a3d404346494c4f5255585b5e6164676a6d707376797c7f8285888b8e9194979a9da0a3a6a9acafb2b5b8bbbec1c4c7cacdd0d3d6d9dcdfe2e5e8ebeef1f4f7fafd000306090c0f1215181b1e2124272a2d303336393c3f4245484b4e5154575a5d606366696c6f7275787b7e8184878a8d909396999c9fa2a5a8abaeb1b4b7babdc0c3c6c9cccfd2d5d8dbdee1e4e7eaedf0f3f6f9fcff0205080b0e1114171a1d202326292c2f3235383b3e4144474a4d505356595c5f6265686b6e7174777a7d808386898c8f9295989b9ea1a4a7aaadb0b3b6b9bcbfc2c5c8cbced1d4d7dadde0e3e6e9eceff2f5f8fbfe0104070a0d101316191c1f2225282b2e3134373a3d404346494c4f5255585b5e6164676a6d707376797c7f8285888b8e9194979a9da0a3a6a9acafb2b5b8bbbec1c4c7cacdd0d3d6d9dcdfe2e5e8ebeef1f4f7fafd000306090c0f1215181b1e2124272a2d303336393c3f4245484b4e5154575a5d606366696c"),
-    (10, 512, 512, 1, 0, 0, "060a000001000002000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"),
+    (
+        6,
+        378,
+        378,
+        3,
+        1,
+        0,
+        "0606000001007a010104070a0d101316191c1f2225282b2e3134373a3d404346494c4f5255585b5e6164676a6d707376797c7f8285888b8e9194979a9da0a3a6a9acafb2b5b8bbbec1c4c7cacdd0d3d6d9dcdfe2e5e8ebeef1f4f7fafd000306090c0f1215181b1e2124272a2d303336393c3f4245484b4e5154575a5d606366696c6f7275787b7e8184878a8d909396999c9fa2a5a8abaeb1b4b7babdc0c3c6c9cccfd2d5d8dbdee1e4e7eaedf0f3f6f9fcff0205080b0e1114171a1d202326292c2f3235383b3e4144474a4d505356595c5f6265686b6e7174777a7d808386898c8f9295989b9ea1a4a7aaadb0b3b6b9bcbfc2c5c8cbced1d4d7dadde0e3e6e9eceff2f5f8fbfe0104070a0d101316191c1f2225282b2e3134373a3d404346494c4f5255585b5e6164676a6d707376797c7f8285888b8e9194979a9da0a3a6a9acafb2b5b8bbbec1c4c7cacdd0d3d6d9dcdfe2e5e8ebeef1f4f7fafd000306090c0f1215181b1e2124272a2d303336393c3f4245484b4e5154575a5d606366696c",
+    ),
+    (
+        10,
+        512,
+        512,
+        1,
+        0,
+        0,
+        "060a000001000002000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+    ),
     (10, 512, 513, 1, 0, 0, "ERR"),
 ];
 
@@ -132,10 +206,22 @@ const PALETTE: &[&str] = &[
 ];
 
 const KEYCOLOR: &[(usize, &str)] = &[
-    (378, "126|11100|1,2,3;255,0,9;7,8,9;0,0,0;0,0,0|0101020304ff0607|39303"),
-    (384, "126|11100|1,2,3;255,0,9;7,8,9;0,0,0;0,0,0|0101020304ff0607|40050"),
-    (300, "100|11000|1,2,3;255,0,9;0,0,0;0,0,0;0,0,0|0101020304ff0607|33241"),
-    (379, "126|11100|1,2,3;255,0,9;7,8,9;0,0,0;0,0,0|0101020304ff0607|39425"),
+    (
+        378,
+        "126|11100|1,2,3;255,0,9;7,8,9;0,0,0;0,0,0|0101020304ff0607|39303",
+    ),
+    (
+        384,
+        "126|11100|1,2,3;255,0,9;7,8,9;0,0,0;0,0,0|0101020304ff0607|40050",
+    ),
+    (
+        300,
+        "100|11000|1,2,3;255,0,9;0,0,0;0,0,0;0,0,0|0101020304ff0607|33241",
+    ),
+    (
+        379,
+        "126|11100|1,2,3;255,0,9;7,8,9;0,0,0;0,0,0|0101020304ff0607|39425",
+    ),
 ];
 
 const BATTERY: &[(&str, &str)] = &[
@@ -148,7 +234,6 @@ const BATTERY: &[(&str, &str)] = &[
 ];
 
 const SAVE: &str = "130a010004070000000000000000000000000029";
-
 
 #[test]
 fn packets_match_the_javascript() {
@@ -177,7 +262,16 @@ fn fragments_are_read_the_same() {
     for (input, expected) in FRAGMENTS {
         let raw = normalize_input(&unhex(input)).unwrap();
         let f = parse_fragment(&raw);
-        let got = format!("{}|{}|{}|{}|{}|{}|{}", f.cmd, u8::from(f.error), f.total, f.idx, f.sub, f.len, hex(&f.data));
+        let got = format!(
+            "{}|{}|{}|{}|{}|{}|{}",
+            f.cmd,
+            u8::from(f.error),
+            f.total,
+            f.idx,
+            f.sub,
+            f.len,
+            hex(&f.data)
+        );
         assert_eq!(got, *expected, "fragment {input}");
     }
 }
@@ -186,7 +280,10 @@ fn fragments_are_read_the_same() {
 fn chunks_are_split_the_same() {
     for (n, expected) in CHUNKS {
         let data = seq(*n, 1, 0);
-        let lens: Vec<String> = split_chunks(&data).iter().map(|c| c.len().to_string()).collect();
+        let lens: Vec<String> = split_chunks(&data)
+            .iter()
+            .map(|c| c.len().to_string())
+            .collect();
         assert_eq!(lens.join(","), *expected, "length {n}");
     }
 }
@@ -199,7 +296,11 @@ fn parts_are_joined_the_same() {
             let (k, h) = part.split_once(':').unwrap();
             map.insert(k.parse().unwrap(), unhex(h));
         }
-        let got = format!("{}|{}", u8::from(has_all_parts(&map, *total)), hex(&join_parts(&map, *total)));
+        let got = format!(
+            "{}|{}",
+            u8::from(has_all_parts(&map, *total)),
+            hex(&join_parts(&map, *total))
+        );
         assert_eq!(got, *expected, "parts {parts}");
     }
 }
@@ -294,7 +395,16 @@ fn palettes_are_edited_the_same() {
         let gs = join(get_palette_color(&small, e, 6));
         let rs = set_palette_color(&mut small, e, 6, [1, 1, 1]);
         let o = pal_offset(e.slot, 0);
-        let got = format!("{}|{}|{}|{}|{}|{}|{}", u8::from(r1), u8::from(r2), g0, g6, gs, u8::from(rs), hex(&rgb[o..o + 3]));
+        let got = format!(
+            "{}|{}|{}|{}|{}|{}|{}",
+            u8::from(r1),
+            u8::from(r2),
+            g0,
+            g6,
+            gs,
+            u8::from(rs),
+            hex(&rgb[o..o + 3])
+        );
         assert_eq!(got, *expected, "effect {}", e.name);
     }
 }
@@ -312,9 +422,19 @@ fn key_colours_are_edited_the_same() {
             set_key_color(&mut c, lc as i64, [1, 1, 1]),
         ];
         let r: String = results.iter().map(|x| if *x { '1' } else { '0' }).collect();
-        let gets: Vec<String> = [0i64, 5, 125, 126, -1].iter().map(|i| join(get_key_color(&c, *i))).collect();
+        let gets: Vec<String> = [0i64, 5, 125, 126, -1]
+            .iter()
+            .map(|i| join(get_key_color(&c, *i)))
+            .collect();
         let sum: u32 = c.iter().map(|b| u32::from(*b)).sum();
-        let got = format!("{}|{}|{}|{}|{}", led_count(c.len()), r, gets.join(";"), hex(&c[..8]), sum);
+        let got = format!(
+            "{}|{}|{}|{}|{}",
+            led_count(c.len()),
+            r,
+            gets.join(";"),
+            hex(&c[..8]),
+            sum
+        );
         assert_eq!(got, *expected, "length {n}");
     }
 }
@@ -322,7 +442,11 @@ fn key_colours_are_edited_the_same() {
 #[test]
 fn battery_is_read_the_same() {
     for (input, expected) in BATTERY {
-        let data: Vec<u8> = input.split(',').filter(|s| !s.is_empty()).map(|s| s.parse().unwrap()).collect();
+        let data: Vec<u8> = input
+            .split(',')
+            .filter(|s| !s.is_empty())
+            .map(|s| s.parse().unwrap())
+            .collect();
         let got = parse_battery(&data).map_or("null".to_owned(), |v| v.to_string());
         assert_eq!(got, *expected, "input {input}");
     }

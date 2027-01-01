@@ -123,9 +123,24 @@ A second app, fully in Rust, Windows 10/11 64-bit only, with the same features a
 Not included: the "Official AULA driver" window.
 
 ## Status
+F75 Max and Battery page (merged onto 1.6.3-beta.3). **Written without a Rust compiler: not compiled, not run, not tried on hardware.**
+- Max: cable and dongle used together (writes over the cable, battery over the dongle); settings (response, sleep, Win / Alt+F4 / Alt+Tab locks, Fn switch); effect direction; per-effect memory; reset; lighting, settings and painted keys remembered in `%APPDATA%\Aula Control Rust\f75max.txt` (not shared with the current app). A device on the Max's ids that does not name itself must be confirmed first; another model's name is refused.
+- Battery (Max and F75): real level, history, estimates, since last charge, clear, low and full alerts inside the app, quiet while the PC is idle.
+- Per-key: gradient across the painted keys, Image mode (no frame dragging or adjustments).
+- App settings now kept: low and full alerts, per-key tool, colour and gradient.
+- New tests: `aula-protocol/tests/max_golden.rs` (strings taken from `js/max.js`) and unit tests in `battery.rs`, `max_memory.rs`, `image_paint.rs`, `win.rs`.
+- To try on a Max: connect by dongle then plug the cable; battery page after 15 s; change one effect and restart the app; per-key Apply; each lock; Reset (two clicks).
+- Not built: TFT Editor and screen cover, key assignment on the Max, Music rhythm, Screen sync, GIF lighting on the Max, backup export/import, Windows notifications, red low-battery light, Restore after reset, Bluetooth battery, F75 per-key brightness.
+
+Liquid glass: Edge shape (Circle / Squircle) added under Settings > Theme > Liquid glass, default Circle. The bent ring now follows `(1 - t)^2` or `(1 - t)^4`, as `js/glass.js` does. It shows only over a background picture. Not yet compiled.
+
 Drop-downs (Support and every select) use one liquid drop-out menu. Not yet compiled.
 
 Motion: page turns, spring highlights, switch and effect-tile press, tile previews on the shared preview engine. Not yet compiled.
+
+Motion, second part (`motion.rs`), from `css/motion.css`, `classic-motion.js`, `glass-motion.js`, `glide.js` and the home screens: press, hover and ripple (Classic) or swell and light (Liquid glass) on controls; cards and effect tiles coming in one after another; the header dropping in; start, language and style screen entrances; device carousel swipe, dots, radar rings and shake; the keyboard gliding between the devices screen and the preview; scan line, rings, streaks and status chip while writing; Classic/Liquid glass cross-fade. Everything stops when Windows' animation effects are off. Merged onto 1.6.3-beta.3 (F75 Max, Battery page): the key legends ride along in the glide and carousel; on the Battery page the level bar fills in and the day chips react; the update window comes in as the current app's cards do (it closes without a fade); the Keys page buttons react. Not ported: the battery chart reveal (the current app's charts do not use it). Not yet compiled against egui or run; only type-checked against stand-in libraries.
+
+Seen, not changed: `pills()` draws the chosen label in `p.hi`, which is a faint overlay here but solid in the current app (`--hi`), so that label is hard to read.
 
 Custom tab: GIF lighting added for the F75 family (F75 key layout). Not yet compiled or tried on hardware. Music rhythm and Screen sync are not built.
 

@@ -40,10 +40,30 @@ pub struct Wire {
     pub min: u16,
 }
 
-pub const WIRE_LED: Wire = Wire { read: 0x84, write: 0x04, size: 0x80, min: 0 };
-pub const WIRE_RGB: Wire = Wire { read: 0x8a, write: 0x0a, size: 0x200, min: 0 };
-pub const WIRE_COLORS: Wire = Wire { read: 0x86, write: 0x06, size: 0x17a, min: 0 };
-pub const WIRE_MATRIX: Wire = Wire { read: 0x83, write: 0x03, size: 0x200, min: 0x80 };
+pub const WIRE_LED: Wire = Wire {
+    read: 0x84,
+    write: 0x04,
+    size: 0x80,
+    min: 0,
+};
+pub const WIRE_RGB: Wire = Wire {
+    read: 0x8a,
+    write: 0x0a,
+    size: 0x200,
+    min: 0,
+};
+pub const WIRE_COLORS: Wire = Wire {
+    read: 0x86,
+    write: 0x06,
+    size: 0x17a,
+    min: 0,
+};
+pub const WIRE_MATRIX: Wire = Wire {
+    read: 0x83,
+    write: 0x03,
+    size: 0x200,
+    min: 0x80,
+};
 
 /// Byte positions inside the 128-byte LED block.
 pub const OFF_APPLY: usize = 0x09;
@@ -239,7 +259,12 @@ pub fn build_save() -> [u8; PACKET_LEN] {
 pub struct TooMuchData;
 
 /// One cable feature report: id, command, layer, address 00 00 01 00, size, data.
-pub fn build_feature(cmd: u8, size: u16, data: &[u8], sub: u8) -> Result<[u8; FEATURE_LEN], TooMuchData> {
+pub fn build_feature(
+    cmd: u8,
+    size: u16,
+    data: &[u8],
+    sub: u8,
+) -> Result<[u8; FEATURE_LEN], TooMuchData> {
     if data.len() > FEATURE_LEN - FEATURE_HEAD {
         return Err(TooMuchData);
     }
@@ -275,8 +300,16 @@ pub fn parse_feature(raw: &[u8], cmd: u8) -> Option<Feature> {
     }
     let size = u16::from(b[5]) | (u16::from(b[6]) << 8);
     let have = b.len() - (FEATURE_HEAD - 1);
-    let n = if size > 0 && usize::from(size) <= have { usize::from(size) } else { have };
-    Some(Feature { cmd: b[0], size, data: b[FEATURE_HEAD - 1..FEATURE_HEAD - 1 + n].to_vec() })
+    let n = if size > 0 && usize::from(size) <= have {
+        usize::from(size)
+    } else {
+        have
+    };
+    Some(Feature {
+        cmd: b[0],
+        size,
+        data: b[FEATURE_HEAD - 1..FEATURE_HEAD - 1 + n].to_vec(),
+    })
 }
 
 // ---------------------------------------------------------------- the LED block
@@ -298,7 +331,11 @@ pub fn set_mode(led: &mut [u8], mode: u8) {
 }
 
 fn bright_index(e: &Effect) -> i32 {
-    if e.bright_slot >= 0 { e.bright_slot } else { e.slot }
+    if e.bright_slot >= 0 {
+        e.bright_slot
+    } else {
+        e.slot
+    }
 }
 
 pub fn get_brightness(led: &[u8], effect: Option<&Effect>) -> u8 {
@@ -380,7 +417,12 @@ pub fn settle_color(led: &mut [u8], effect: Option<&Effect>) {
 
 /// The LED block as it is written back: apply flag set for the cable's per-key mode,
 /// colour mode 1 and the colour index settled (unless `colour` is false).
-pub fn prepare_led_for_write(led: &[u8], effect: Option<&Effect>, wired: bool, colour: bool) -> Vec<u8> {
+pub fn prepare_led_for_write(
+    led: &[u8],
+    effect: Option<&Effect>,
+    wired: bool,
+    colour: bool,
+) -> Vec<u8> {
     let mut out = led.to_vec();
     out[OFF_APPLY] = u8::from(wired && out[OFF_MODE] == MODE_CUSTOM);
     if colour {
@@ -416,7 +458,11 @@ pub fn keep_led_for(remembered: &[u8], live: &[u8]) -> Vec<u8> {
 
 /// Equal apart from the apply flag.
 pub fn same_led(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).enumerate().all(|(i, (x, y))| i == OFF_APPLY || x == y)
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .enumerate()
+            .all(|(i, (x, y))| i == OFF_APPLY || x == y)
 }
 
 pub fn get_sleep_value(led: &[u8]) -> u8 {
@@ -454,7 +500,11 @@ pub fn set_palette_color(rgb: &mut [u8], effect: &Effect, j: usize, c: [i32; 3])
 
 /// How many keys the colour block holds (126 when it is the usual size).
 pub fn led_count(len: usize) -> usize {
-    if len >= COLOR_LIGHTS * 3 && len <= 128 * 3 { COLOR_LIGHTS } else { len / 3 }
+    if (COLOR_LIGHTS * 3..=128 * 3).contains(&len) {
+        COLOR_LIGHTS
+    } else {
+        len / 3
+    }
 }
 
 pub fn get_key_color(colors: &[u8], led: i64) -> [u8; 3] {

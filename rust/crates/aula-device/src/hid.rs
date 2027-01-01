@@ -16,6 +16,8 @@ fn to_io(e: hidapi::HidError) -> io::Error {
 /// A keyboard (or dongle) that is plugged in.
 pub struct Found {
     pub device: &'static DeviceId,
+    /// The USB product name, empty when Windows gives none.
+    pub product: String,
     /// Its vendor-defined HID interfaces, the most likely one first: (usage page, path).
     pub candidates: Vec<(u16, CString)>,
 }
@@ -34,11 +36,16 @@ pub fn scan() -> Result<Vec<Found>, String> {
         let entry = (info.usage_page(), info.path().to_owned());
         match found.iter_mut().find(|f| f.device.id == device.id) {
             Some(f) => f.candidates.push(entry),
-            None => found.push(Found { device, candidates: vec![entry] }),
+            None => found.push(Found {
+                device,
+                product: info.product_string().unwrap_or_default().trim().to_owned(),
+                candidates: vec![entry],
+            }),
         }
     }
     for f in &mut found {
-        f.candidates.sort_by_key(|(page, _)| u8::from(*page != 0xff02));
+        f.candidates
+            .sort_by_key(|(page, _)| u8::from(*page != 0xff02));
     }
     Ok(found)
 }
@@ -62,7 +69,9 @@ pub struct HidPacketIo {
 
 impl HidPacketIo {
     pub fn open(found: &Found) -> Result<Self, String> {
-        Ok(Self { dev: open_first(found)? })
+        Ok(Self {
+            dev: open_first(found)?,
+        })
     }
 }
 
@@ -75,7 +84,11 @@ impl PacketIo for HidPacketIo {
         let mut buf = [0u8; 65];
         let ms = i32::try_from(timeout.as_millis()).unwrap_or(i32::MAX);
         let n = self.dev.read_timeout(&mut buf, ms).map_err(to_io)?;
-        Ok(if n == 0 { None } else { Some(buf[..n].to_vec()) })
+        Ok(if n == 0 {
+            None
+        } else {
+            Some(buf[..n].to_vec())
+        })
     }
 }
 
@@ -86,7 +99,9 @@ pub struct HidFeatureIo {
 
 impl HidFeatureIo {
     pub fn open(found: &Found) -> Result<Self, String> {
-        Ok(Self { dev: open_first(found)? })
+        Ok(Self {
+            dev: open_first(found)?,
+        })
     }
 }
 

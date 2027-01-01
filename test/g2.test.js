@@ -138,3 +138,11 @@ test('g2: the page loads g2.js before the glass and the stylesheet that gives pa
   assert.ok(html.includes('css/glass-g2.css'));
   assert.ok(/::after[^{]*\{[^}]*\}|corner-shape: inherit/.test(css) && /\.ag-panel::after/.test(css) && /\.ag > \.ag-lit/.test(css) && /corner-shape: inherit;/.test(css));
 });
+
+test('g2: a big radius is held to a share of the box, so a short card never turns into an almost-pill', () => {
+  assert.equal(G2.fit(468, 74), 25);
+  assert.equal(G2.fit(74, 468), 25, 'the shorter side counts, whichever it is');
+  assert.equal(G2.kindOf(468, 74, G2.fit(468, 74)), 'rect', 'so it keeps the G2 corner');
+  assert.ok(/fitCorners\(dirty\);/.test(glass), 'every surface is fitted before its radius is measured');
+  assert.ok(/--ag-fit/.test(css), 'and the style sheet uses the ceiling');
+});

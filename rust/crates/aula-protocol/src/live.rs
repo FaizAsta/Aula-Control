@@ -138,7 +138,9 @@ mod tests {
             .map(|i| [0, 1, 2].map(|k| (((i * 3 + k) * 37) % 256) as u8))
             .collect();
         let frame = dongle_frame(&rgb);
-        let hash = frame.iter().fold(0u32, |h, &b| h.wrapping_mul(31).wrapping_add(u32::from(b)));
+        let hash = frame
+            .iter()
+            .fold(0u32, |h, &b| h.wrapping_mul(31).wrapping_add(u32::from(b)));
         assert_eq!((frame.len(), hash), (112, 3773866212));
     }
 }

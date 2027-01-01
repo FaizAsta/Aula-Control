@@ -5,8 +5,12 @@
 pub mod engine;
 #[cfg(windows)]
 pub mod hid;
+#[cfg(windows)]
+pub mod max;
 pub mod mock;
 pub mod transport;
 
 pub use engine::{ApplyReport, Block, Blocks, Engine, Link, Probe};
-pub use transport::{CommError, Event, FeatureIo, FeatureTransport, PacketIo, Result, Stats, Transport};
+pub use transport::{
+    CommError, Event, FeatureIo, FeatureTransport, PacketIo, Result, Stats, Transport,
+};

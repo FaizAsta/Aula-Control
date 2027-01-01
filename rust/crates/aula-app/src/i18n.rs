@@ -17,10 +17,10 @@ pub fn russian() -> bool {
 
 /// The text in the chosen language, or the English text if there is no translation.
 pub fn tr(key: &str) -> &str {
-    if russian() {
-        if let Ok(i) = STRINGS.binary_search_by(|e| e.0.cmp(key)) {
-            return STRINGS[i].1;
-        }
+    if russian()
+        && let Ok(i) = STRINGS.binary_search_by(|e| e.0.cmp(key))
+    {
+        return STRINGS[i].1;
     }
     key
 }
@@ -47,20 +47,28 @@ pub fn trf(key: &str, args: &[(&str, String)]) -> String {
         key.to_owned()
     };
     while let Some(start) = text.find("{plural:") {
-        let Some(offset) = text[start..].find('}') else { break };
+        let Some(offset) = text[start..].find('}') else {
+            break;
+        };
         let end = start + offset;
         let replacement = {
             let inner = &text[start + 8..end];
             let mut parts = inner.split('|');
             let name = parts.next().unwrap_or("");
             let forms: Vec<&str> = parts.collect();
-            let n = args.iter().find(|(k, _)| *k == name).and_then(|(_, v)| v.parse::<i64>().ok()).unwrap_or(0);
+            let n = args
+                .iter()
+                .find(|(k, _)| *k == name)
+                .and_then(|(_, v)| v.parse::<i64>().ok())
+                .unwrap_or(0);
             forms.get(plural_form(n)).copied().unwrap_or("").to_owned()
         };
         text.replace_range(start..=end, &replacement);
     }
     for (name, v) in args {
-        text = text.replace(&format!("{{{name}}}"), v).replace(&format!("{{#{name}}}"), v);
+        text = text
+            .replace(&format!("{{{name}}}"), v)
+            .replace(&format!("{{#{name}}}"), v);
     }
     text
 }

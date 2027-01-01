@@ -12,7 +12,9 @@ fn hex(b: &[u8]) -> String {
 }
 
 fn unhex(s: &str) -> Vec<u8> {
-    (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect()
+    (0..s.len() / 2)
+        .map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap())
+        .collect()
 }
 
 const LED0: &str = "0000000000000000000003000000000000000000000000000a00000000000000000000000000000000000000000000000000000000000000000004270427042704270427042704270427042704270427042704270427042704270427042704270427042704270427042704270427042704270427042704270427000000005aa5";
@@ -111,7 +113,10 @@ fn applying_a_lighting_change_sends_the_same_bytes() {
     e.set_speed(2.0);
     assert!(!e.dirty().is_empty());
     let report = e.apply().unwrap();
-    assert!(report.ok && report.mode_ok && report.committed, "{report:?}");
+    assert!(
+        report.ok && report.mode_ok && report.committed,
+        "{report:?}"
+    );
     let sent: Vec<String> = e.link.io_mut().sent.iter().map(|p| hex(p)).collect();
     assert_eq!(sent.len(), SENT.len());
     for (i, (got, want)) in sent.iter().zip(SENT).enumerate() {
@@ -135,12 +140,44 @@ fn nothing_is_sent_when_nothing_changed() {
 }
 
 #[test]
-fn per_key_colours_are_refused_for_now() {
+fn a_brightness_change_keeps_the_painted_keys() {
     let mut e = engine();
     e.connect().unwrap();
-    e.set_effect(21);
-    assert!(e.apply().is_err());
-    assert_eq!(e.link.io_mut().sent.iter().filter(|p| p[1] == cmd::SET_LED).count(), 0);
+    e.set_key_colors(&[(1, [255, 0, 0])]);
+    assert!(e.set_effect(p::MODE_CUSTOM));
+    assert!(e.apply().unwrap().ok);
+    let painted = e.link.io_mut().colors.clone();
+    assert_eq!(p::get_key_color(&painted, 1), [255, 0, 0]);
+
+    // The keyboard blanks its colours by itself.
+    e.link.io_mut().colors.fill(0);
+    let before = e.link.io_mut().sent.len();
+    e.set_brightness(6.0);
+    assert!(e.apply().unwrap().ok);
+    assert_eq!(e.link.io_mut().colors, painted);
+    // As in the current app, the colours are sent without being read first.
+    assert!(e.link.io_mut().sent[before..].iter().all(|p| p[1] != cmd::GET_COLORS));
+}
+
+#[test]
+fn painted_keys_are_resent_when_they_cannot_be_read() {
+    let mut e = engine();
+    e.connect().unwrap();
+    e.set_key_colors(&[(1, [255, 0, 0])]);
+    assert!(e.set_effect(p::MODE_CUSTOM));
+    assert!(e.apply().unwrap().ok);
+    let painted = e.link.io_mut().colors.clone();
+    assert_eq!(p::get_key_color(&painted, 1), [255, 0, 0]);
+
+    // A link that cannot give the colours back.
+    e.readable[2] = false;
+    e.link.io_mut().colors.fill(0);
+    let before = e.link.io_mut().sent.len();
+    e.set_brightness(6.0);
+    assert!(e.apply().unwrap().ok);
+    assert_eq!(e.link.io_mut().colors, painted);
+    // As in the current app, the colours are sent without being read first.
+    assert!(e.link.io_mut().sent[before..].iter().all(|p| p[1] != cmd::GET_COLORS));
 }
 
 #[test]

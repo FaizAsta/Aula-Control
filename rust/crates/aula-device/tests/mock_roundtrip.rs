@@ -17,9 +17,18 @@ fn dongle_reads_the_led_block() {
 #[test]
 fn dongle_reads_the_other_blocks() {
     let mut t = Transport::new(MockDongle::new());
-    assert_eq!(t.read_block(cmd::GET_RGBTAB, 0, 3, None).unwrap().len(), 512);
-    assert_eq!(t.read_block(cmd::GET_COLORS, 0, 3, None).unwrap().len(), 378);
-    assert_eq!(t.read_block(cmd::GET_MATRIX, 0, 3, None).unwrap().len(), 512);
+    assert_eq!(
+        t.read_block(cmd::GET_RGBTAB, 0, 3, None).unwrap().len(),
+        512
+    );
+    assert_eq!(
+        t.read_block(cmd::GET_COLORS, 0, 3, None).unwrap().len(),
+        378
+    );
+    assert_eq!(
+        t.read_block(cmd::GET_MATRIX, 0, 3, None).unwrap().len(),
+        512
+    );
     let layer1 = t.read_block(cmd::GET_MATRIX, 1, 3, None).unwrap();
     assert_eq!(layer1, t.io_mut().matrix[1]);
     let status = t.read_block(cmd::GET_STATUS, 0, 3, None).unwrap();
@@ -37,7 +46,8 @@ fn dongle_writes_and_reads_back() {
     let out = p::prepare_led_for_write(&led, Some(&rainbow), false, true);
     let mut seen = Vec::new();
     let mut note = |i: usize, n: usize| seen.push((i, n));
-    t.write_block(cmd::SET_LED, &out, 0, Some(&mut note)).unwrap();
+    t.write_block(cmd::SET_LED, &out, 0, Some(&mut note))
+        .unwrap();
     assert_eq!(seen.first(), Some(&(1, 10)));
     assert_eq!(seen.last(), Some(&(10, 10)));
     assert_eq!(t.io_mut().led, out);
@@ -64,7 +74,9 @@ fn a_silent_keyboard_is_an_error() {
     let mut mock = MockDongle::new();
     mock.silent = true;
     let mut t = Transport::new(mock);
-    let err = t.read_block(cmd::GET_LED, 0, 2, Some(Duration::from_millis(30))).unwrap_err();
+    let err = t
+        .read_block(cmd::GET_LED, 0, 2, Some(Duration::from_millis(30)))
+        .unwrap_err();
     assert!(err.to_string().contains("no answer"), "{err}");
     assert!(t.stats.timeouts >= 2);
 }
@@ -82,7 +94,8 @@ fn checksums_are_enforced_after_three_good_ones() {
 #[test]
 fn live_frames_go_out_as_realtime_packets() {
     let mut t = Transport::new(MockDongle::new());
-    t.write_live(&[255u8; 30], Duration::from_millis(0)).unwrap();
+    t.write_live(&[255u8; 30], Duration::from_millis(0))
+        .unwrap();
     let sent = &t.io_mut().sent;
     assert_eq!(sent.len(), 3);
     assert_eq!(sent[0][1], cmd::REALTIME);
@@ -103,8 +116,14 @@ fn cable_reads_and_writes() {
     assert_eq!(t.io_mut().led, changed);
     let layer = t.read_block(cmd::GET_MATRIX, 1, 3, None).unwrap();
     assert_eq!(layer.len(), 512);
-    assert_eq!(t.read_block(cmd::GET_RGBTAB, 0, 3, None).unwrap().len(), 512);
-    assert_eq!(t.read_block(cmd::GET_COLORS, 0, 3, None).unwrap().len(), 378);
+    assert_eq!(
+        t.read_block(cmd::GET_RGBTAB, 0, 3, None).unwrap().len(),
+        512
+    );
+    assert_eq!(
+        t.read_block(cmd::GET_COLORS, 0, 3, None).unwrap().len(),
+        378
+    );
 }
 
 #[test]

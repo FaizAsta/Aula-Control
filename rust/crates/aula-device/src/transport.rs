@@ -138,7 +138,12 @@ impl<IO: PacketIo> Transport<IO> {
 
     /// Commands whose checksum is being enforced (the keyboard fills it in).
     pub fn checked_commands(&self) -> Vec<u8> {
-        let mut v: Vec<u8> = self.sums.iter().filter(|(_, r)| r.strict).map(|(c, _)| *c).collect();
+        let mut v: Vec<u8> = self
+            .sums
+            .iter()
+            .filter(|(_, r)| r.strict)
+            .map(|(c, _)| *c)
+            .collect();
         v.sort_unstable();
         v
     }
@@ -178,7 +183,10 @@ impl<IO: PacketIo> Transport<IO> {
             return;
         }
         if r[1] == p::cmd::EVENT {
-            self.events.push(Event { kind: r[5], value: r[6] });
+            self.events.push(Event {
+                kind: r[5],
+                value: r[6],
+            });
             return;
         }
         if r[1] & 0x7f == p::cmd::REALTIME & 0x7f {
@@ -217,7 +225,13 @@ impl<IO: PacketIo> Transport<IO> {
     }
 
     /// Asks for a block and joins the fragments of the answer.
-    pub fn read_block(&mut self, cmd: u8, sub: u8, tries: u32, timeout: Option<Duration>) -> Result<Vec<u8>> {
+    pub fn read_block(
+        &mut self,
+        cmd: u8,
+        sub: u8,
+        tries: u32,
+        timeout: Option<Duration>,
+    ) -> Result<Vec<u8>> {
         let timeout = timeout.unwrap_or(self.timeout);
         self.queue.clear();
         self.stats.requests += 1;
@@ -261,13 +275,25 @@ impl<IO: PacketIo> Transport<IO> {
     }
 
     /// Sends a block fragment by fragment, waiting for each acknowledgement.
-    pub fn write_block(&mut self, cmd: u8, data: &[u8], sub: u8, mut on_packet: Option<&mut dyn FnMut(usize, usize)>) -> Result<()> {
+    pub fn write_block(
+        &mut self,
+        cmd: u8,
+        data: &[u8],
+        sub: u8,
+        mut on_packet: Option<&mut dyn FnMut(usize, usize)>,
+    ) -> Result<()> {
         let tries = 5;
         let chunks = p::split_chunks(data);
         let total = chunks.len();
         self.queue.clear();
         for (idx, chunk) in chunks.iter().enumerate() {
-            let pkt = p::build_packet(cmd, total as u8, idx as u8, (sub << 4) | chunk.len() as u8, chunk);
+            let pkt = p::build_packet(
+                cmd,
+                total as u8,
+                idx as u8,
+                (sub << 4) | chunk.len() as u8,
+                chunk,
+            );
             let mut ok = false;
             self.stats.requests += 1;
             for attempt in 1..=tries {
@@ -302,7 +328,11 @@ impl<IO: PacketIo> Transport<IO> {
                 }
             }
             if !ok {
-                return fail(format!("write of fragment {}/{} was not acknowledged", idx + 1, total));
+                return fail(format!(
+                    "write of fragment {}/{} was not acknowledged",
+                    idx + 1,
+                    total
+                ));
             }
             if let Some(f) = on_packet.as_mut() {
                 f(idx + 1, total);
@@ -322,7 +352,13 @@ impl<IO: PacketIo> Transport<IO> {
     pub fn write_live(&mut self, payload: &[u8], gap: Duration) -> Result<()> {
         let total = payload.len().div_ceil(p::CHUNK);
         for (i, part) in payload.chunks(p::CHUNK).enumerate() {
-            let pkt = p::build_packet(p::cmd::REALTIME, total as u8, i as u8, 0x10 | part.len() as u8, part);
+            let pkt = p::build_packet(
+                p::cmd::REALTIME,
+                total as u8,
+                i as u8,
+                0x10 | part.len() as u8,
+                part,
+            );
             self.send(&pkt)?;
             sleep(gap);
         }
@@ -361,7 +397,11 @@ pub struct FeatureTransport<IO: FeatureIo> {
 
 impl<IO: FeatureIo> FeatureTransport<IO> {
     pub fn new(io: IO) -> Self {
-        Self { io, timeout: Duration::from_millis(1000), stats: Stats::default() }
+        Self {
+            io,
+            timeout: Duration::from_millis(1000),
+            stats: Stats::default(),
+        }
     }
 
     pub fn io_mut(&mut self) -> &mut IO {
@@ -380,7 +420,11 @@ impl<IO: FeatureIo> FeatureTransport<IO> {
         if name == "led" {
             let end = f.data.len().min(p::LED_SIZE);
             let led = f.data[..end].to_vec();
-            return if p::is_valid_led(&led) { Some(led) } else { None };
+            return if p::is_valid_led(&led) {
+                Some(led)
+            } else {
+                None
+            };
         }
         if !(f.size > 0 && usize::from(f.size) <= f.data.len()) {
             return None;
@@ -401,9 +445,17 @@ impl<IO: FeatureIo> FeatureTransport<IO> {
         Some(f.data)
     }
 
-    pub fn read_block(&mut self, cmd: u8, sub: u8, tries: u32, timeout: Option<Duration>) -> Result<Vec<u8>> {
+    pub fn read_block(
+        &mut self,
+        cmd: u8,
+        sub: u8,
+        tries: u32,
+        timeout: Option<Duration>,
+    ) -> Result<Vec<u8>> {
         let Some((name, wire)) = wire_for_read(cmd) else {
-            return fail(format!("command 0x{cmd:02x} is not available over the USB-C cable"));
+            return fail(format!(
+                "command 0x{cmd:02x} is not available over the USB-C cable"
+            ));
         };
         let timeout = timeout.unwrap_or(self.timeout);
         let layer = if name == "matrix" { sub } else { 0 };
@@ -414,7 +466,8 @@ impl<IO: FeatureIo> FeatureTransport<IO> {
                 self.stats.retries += 1;
             }
             let sent_at = Instant::now();
-            let request = p::build_feature(wire.read, wire.size, &[], layer).map_err(|_| CommError::Failed("request too long".into()))?;
+            let request = p::build_feature(wire.read, wire.size, &[], layer)
+                .map_err(|_| CommError::Failed("request too long".into()))?;
             self.send(&request)?;
             if name == "matrix" {
                 sleep(Duration::from_millis(20));
@@ -444,22 +497,43 @@ impl<IO: FeatureIo> FeatureTransport<IO> {
                 sleep(Duration::from_millis(60));
             }
         }
-        let extra = if why.is_empty() { String::new() } else { format!(" ({why})") };
+        let extra = if why.is_empty() {
+            String::new()
+        } else {
+            format!(" ({why})")
+        };
         fail(format!("no answer to command 0x{cmd:02x}{extra}"))
     }
 
-    pub fn write_block(&mut self, cmd: u8, data: &[u8], sub: u8, on_packet: Option<&mut dyn FnMut(usize, usize)>) -> Result<()> {
+    pub fn write_block(
+        &mut self,
+        cmd: u8,
+        data: &[u8],
+        sub: u8,
+        on_packet: Option<&mut dyn FnMut(usize, usize)>,
+    ) -> Result<()> {
         let Some((name, wire)) = wire_for_write(cmd) else {
-            return fail(format!("command 0x{cmd:02x} is not available over the USB-C cable"));
+            return fail(format!(
+                "command 0x{cmd:02x} is not available over the USB-C cable"
+            ));
         };
-        if name == "matrix" && (data.len() < usize::from(wire.min) || data.len() > usize::from(wire.size) || data.len() % 4 != 0) {
+        if name == "matrix"
+            && (data.len() < usize::from(wire.min)
+                || data.len() > usize::from(wire.size)
+                || data.len() % 4 != 0)
+        {
             return fail("A key layer is whole keys of four bytes, at most 512 bytes.");
         }
-        let size = if name == "rgb" { data.len().max(usize::from(wire.size)) } else { data.len() };
+        let size = if name == "rgb" {
+            data.len().max(usize::from(wire.size))
+        } else {
+            data.len()
+        };
         let mut body = vec![0u8; size];
         body[..data.len()].copy_from_slice(data);
         let layer = if name == "matrix" { sub } else { 0 };
-        let packet = p::build_feature(wire.write, size as u16, &body, layer).map_err(|_| CommError::Failed("data too long for one report".into()))?;
+        let packet = p::build_feature(wire.write, size as u16, &body, layer)
+            .map_err(|_| CommError::Failed("data too long for one report".into()))?;
         self.send(&packet)?;
         let parts = data.len().div_ceil(p::CHUNK).max(1);
         if let Some(f) = on_packet {
@@ -476,7 +550,8 @@ impl<IO: FeatureIo> FeatureTransport<IO> {
 
     /// One live colour frame for custom effects (the cable's direct command 0x08).
     pub fn write_direct(&mut self, rgb: &[u8]) -> Result<()> {
-        let packet = p::build_feature(0x08, 0x17a, rgb, 0).map_err(|_| CommError::Failed("frame too long".into()))?;
+        let packet = p::build_feature(0x08, 0x17a, rgb, 0)
+            .map_err(|_| CommError::Failed("frame too long".into()))?;
         self.send(&packet)
     }
 }

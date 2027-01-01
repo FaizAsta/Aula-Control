@@ -27,7 +27,7 @@
 .sup-pop {
   position: absolute;
   z-index: 50;
-  width: 304px;
+  width: 340px;
   padding: 6px;
   background: rgb(var(--pop) / 0.98);
   border-radius: var(--r-tile);
@@ -71,7 +71,7 @@
 
 .sup-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .sup-txt b { font-weight: 600; font-size: 13.5px; }
-.sup-txt small { color: var(--muted); font-size: 12px; line-height: 1.35; }
+.sup-txt small { color: var(--muted); font-size: 11px; line-height: 1.35; }
 
 .sup-arrow { display: grid; color: var(--faint); transition: color 0.15s, transform 0.2s var(--ease); }
 .sup-arrow .ico { width: 15px; height: 15px; }

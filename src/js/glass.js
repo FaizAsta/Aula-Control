@@ -126,6 +126,21 @@
     if (v) el.style.setProperty('corner-shape', v);
     else el.style.removeProperty('corner-shape');
   }
+  // The boxes whose big radius (css/glass-g2.css) is held to their size: each one is told its ceiling as --ag-fit.
+  const FIT_BOXES = '.group, .help-body, .stage, .mx-exp, .eff-top, .effect, .toast, .hm-dev, .upd-card, .sp-card, .lp-card';
+  // All sizes are read first and the ceilings written after, so the radius measured next is already the fitted one.
+  function fitCorners(els) {
+    if (!window.AulaG2) return;
+    const sized = [];
+    for (const el of els) if (el.isConnected && el.matches(FIT_BOXES)) sized.push([el, el.offsetWidth, el.offsetHeight]);
+    for (const [el, w, h] of sized) {
+      if (!w || !h) continue;
+      const v = `${window.AulaG2.fit(w, h)}px`;
+      if (el._agFit === v) continue;
+      el._agFit = v;
+      el.style.setProperty('--ag-fit', v);
+    }
+  }
   // Transparency (Settings > Theme > Liquid glass > Customise > Transparency): how see-through the glass is. It works on the TINT, the colour wash every
   // surface wears on top of the blur (the dark or white veil of a button, a card, a menu, a box):
   //   0    fully solid glass: every tint is opaque, so nothing of the picture shows through (the lit edge, the shadows and the bend of the rim stay);
@@ -916,6 +931,7 @@
   function flush() {
     raf = 0;
     if (!on) return dirty.clear();
+    fitCorners(dirty);
     if (isLight()) {
       // Light glass (Realistic with no bending): no filter to build, a surface only has to be marked (and given its G2 corner, which needs its
       // size: all measured first, then written).
@@ -1071,6 +1087,8 @@
       el.style.removeProperty('--ag-filter');
       el.style.removeProperty('corner-shape');
       el._agG2 = undefined;
+      el.style.removeProperty('--ag-fit');
+      el._agFit = undefined;
     }
     live.clear();
     if (defs) defs.replaceChildren();

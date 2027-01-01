@@ -100,7 +100,8 @@
     shade.style.boxShadow = style.boxShadow;
     const full = style.backdropFilter || 'none';
     // Liquid glass bends with a filter made for the menu's own size, so the split shape uses a plain blur.
-    const plain = /url\(/.test(full) ? `blur(10px) ${full.replace(/url\([^)]*\)/g, '')}` : full;
+    const bare = full.replace(/url\([^)]*\)/g, '');
+    const plain = !/url\(/.test(full) || /blur\(/.test(bare) ? bare : `blur(10px) ${bare}`;
     pop.classList.add('lq-run');
 
     const box = pop.getBoundingClientRect();

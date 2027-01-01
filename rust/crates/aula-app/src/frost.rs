@@ -7,7 +7,8 @@
 //!   the window, taken while it is still hidden.
 
 use eframe::egui::{
-    self, Color32, CornerRadius, Mesh, Pos2, Rect, Shape, TextureHandle, TextureId, epaint::RectShape, pos2,
+    self, Color32, CornerRadius, Mesh, Pos2, Rect, Shape, TextureHandle, TextureId,
+    epaint::RectShape, pos2,
 };
 use std::cell::Cell;
 use std::sync::{Arc, Mutex};
@@ -46,12 +47,17 @@ pub fn picture() -> bool {
 
 /// The page as it looks through frosted glass, cut to a rounded shape. Nothing when blur is off.
 pub fn page(rect: Rect, radius: u8) -> Shape {
-    let Some(page) = PAGE.get() else { return Shape::Noop };
+    let Some(page) = PAGE.get() else {
+        return Shape::Noop;
+    };
     let corner = CornerRadius::same(radius);
     let flat = Shape::Rect(RectShape::filled(rect, corner, page.color));
-    let Some(picture) = page.picture else { return flat };
+    let Some(picture) = page.picture else {
+        return flat;
+    };
     let tint = Color32::from_white_alpha(page.opacity);
-    let blurred = RectShape::filled(rect, corner, tint).with_texture(picture, part(page.window, page.uv, rect));
+    let blurred = RectShape::filled(rect, corner, tint)
+        .with_texture(picture, part(page.window, page.uv, rect));
     Shape::Vec(vec![flat, Shape::Rect(blurred)])
 }
 
@@ -75,7 +81,10 @@ pub fn soften(small: &image::RgbaImage, sigma: f32) -> egui::ColorImage {
         let lift = |c: u8| (grey + (f32::from(c) - grey) * 1.45).clamp(0.0, 255.0) as u8;
         px.0 = [lift(r), lift(g), lift(b), a];
     }
-    egui::ColorImage::from_rgba_unmultiplied([out.width() as usize, out.height() as usize], out.as_raw())
+    egui::ColorImage::from_rgba_unmultiplied(
+        [out.width() as usize, out.height() as usize],
+        out.as_raw(),
+    )
 }
 
 /// A blurred picture of the window, for one floating surface.
@@ -92,6 +101,11 @@ impl Shot {
         let tint = Color32::WHITE.gamma_multiply(alpha);
         let cut = RectShape::filled(rect, CornerRadius::same(radius), tint);
         Shape::Rect(cut.with_texture(self.tex.id(), part(self.window, all, rect)))
+    }
+
+    /// The picture seen through liquid glass: bent at the edge, with the glass's tint and rim.
+    pub fn glass(&self, rect: Rect, radius: f32) -> Shape {
+        crate::glass::over(rect, radius, self.tex.id(), self.window)
     }
 
     /// The picture cut to a mesh's shape instead of its colours; its soft edges stay soft.
@@ -131,7 +145,10 @@ pub fn shot(ctx: &egui::Context, id: egui::Id, behind: (usize, i32)) -> Poll<Opt
     let (now, window) = (ctx.input(|i| i.time), ctx.content_rect());
     let frame = ctx.cumulative_frame_nr();
     // A slot that was not used in the last frame belongs to an earlier opening.
-    let mut slot = match ctx.data(|d| d.get_temp::<Slot>(key)).filter(|s| frame <= s.seen + 1) {
+    let mut slot = match ctx
+        .data(|d| d.get_temp::<Slot>(key))
+        .filter(|s| frame <= s.seen + 1)
+    {
         Some(slot) => slot,
         None => {
             let arrival = Arrival::default();
@@ -153,7 +170,11 @@ pub fn shot(ctx: &egui::Context, id: egui::Id, behind: (usize, i32)) -> Poll<Opt
     slot.seen = frame;
     match &slot.shot {
         None => {
-            let image = slot.arrival.lock().ok().and_then(|mut landed| landed.take());
+            let image = slot
+                .arrival
+                .lock()
+                .ok()
+                .and_then(|mut landed| landed.take());
             if let Some(image) = image {
                 (slot.shot, slot.behind) = (Some(frosted(ctx, &image, window)), behind);
             } else {
@@ -163,7 +184,9 @@ pub fn shot(ctx: &egui::Context, id: egui::Id, behind: (usize, i32)) -> Poll<Opt
                 ctx.request_repaint();
             }
         }
-        Some(Some(shot)) if slot.behind != behind || shot.window != window => slot.shot = Some(None),
+        Some(Some(shot)) if slot.behind != behind || shot.window != window => {
+            slot.shot = Some(None)
+        }
         Some(_) => {}
     }
     let answer = slot.shot.clone().map_or(Poll::Pending, Poll::Ready);
@@ -179,13 +202,27 @@ pub fn release(ctx: &egui::Context, id: egui::Id) {
 /// Shrinks and blurs a screenshot.
 fn frosted(ctx: &egui::Context, image: &egui::ColorImage, window: Rect) -> Option<Shot> {
     let [width, height] = image.size;
-    let bytes: Vec<u8> = image.pixels.iter().flat_map(|c| [c.r(), c.g(), c.b(), 255]).collect();
+    let bytes: Vec<u8> = image
+        .pixels
+        .iter()
+        .flat_map(|c| [c.r(), c.g(), c.b(), 255])
+        .collect();
     let full = image::RgbaImage::from_raw(width as u32, height as u32, bytes)?;
     let w = full.width().clamp(1, 320);
     let h = (full.height() * w / full.width().max(1)).max(1);
     let small = image::imageops::thumbnail(&full, w, h);
     // 16 points of blur, as the current app uses.
-    let sigma = 16.0 * w as f32 / window.width().max(1.0);
-    let tex = ctx.load_texture("frost-shot", soften(&small, sigma), egui::TextureOptions::LINEAR);
+    // Liquid glass stays clearer, so that the bend at its edge can be seen.
+    let points = if crate::glass::get().is_some() {
+        9.0
+    } else {
+        16.0
+    };
+    let sigma = points * w as f32 / window.width().max(1.0);
+    let tex = ctx.load_texture(
+        "frost-shot",
+        soften(&small, sigma),
+        egui::TextureOptions::LINEAR,
+    );
     Some(Shot { tex, window })
 }
