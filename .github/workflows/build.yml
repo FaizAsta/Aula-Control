@@ -301,8 +301,67 @@ jobs:
           name: rust-lock
           path: rust/Cargo.lock
 
+  rust-linux:
+    needs: extract
+    if: ${{ !cancelled() && (inputs.check_only || needs.extract.result == 'success') }}
+    # An older Ubuntu, so the program also starts on older distributions.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.check_only && 'main' || needs.extract.outputs.sha }}
+          fetch-depth: 0
+      - name: Check only - unpack the newest zip (nothing is committed)
+        if: ${{ inputs.check_only }}
+        run: |
+          ZIP=""
+          BEST=-1
+          for f in *.zip; do
+            [ -e "$f" ] || continue
+            T=$(git log -1 --format=%ct -- "$f")
+            if [ "${T:-0}" -gt "$BEST" ]; then BEST=${T:-0}; ZIP="$f"; fi
+          done
+          [ -n "$ZIP" ] || { echo "No zip: building main as it is."; exit 0; }
+          echo "Checking $ZIP"
+          unzip -q "$ZIP" -d _zip
+          PKG=$(find _zip -maxdepth 2 -name package.json | head -n 1)
+          [ -n "$PKG" ] || { echo "There is no package.json in $ZIP."; exit 1; }
+          rm -rf rust
+          cp -r "$(dirname "$PKG")/rust" rust
+          cp -r "$(dirname "$PKG")/src" .
+      - name: Install the libraries the build needs
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev libgtk-3-dev libxkbcommon-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+      - name: Build the Rust app
+        shell: bash
+        working-directory: rust
+        env:
+          AULA_VERSION: ${{ needs.extract.outputs.version || inputs.version }}
+          CARGO_TERM_COLOR: never
+        run: |
+          {
+            rustup update stable --no-self-update
+            rustup default stable
+            rustup component add clippy
+            cargo clippy --workspace --all-targets
+            cargo test --workspace --no-fail-fast
+            cargo build --release
+            mkdir -p ../rust-out
+            cp target/release/aula-control-rust ../rust-out/Aula-Control-Rust-Linux-x86_64
+          } 2>&1 | tee ../rust-linux-log.txt
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: rust-linux-log
+          path: rust-linux-log.txt
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-linux
+          path: rust-out/Aula-Control-Rust-Linux-x86_64
+          if-no-files-found: error
+
   release:
-    needs: [extract, windows, linux, rust]
+    needs: [extract, windows, linux, rust, rust-linux]
     # Runs when Windows built, even if Linux failed, so a Linux problem never stops the Windows update.
     if: ${{ !cancelled() && needs.windows.result == 'success' }}
     runs-on: ubuntu-latest
@@ -359,6 +418,10 @@ jobs:
           if [ -f "$RUST" ]; then
             gh release upload "$TAG" "$RUST#Aula Control Rust (beta)" --clobber || echo "::warning::The Rust file was not uploaded."
           fi
+          RUST_LINUX=artifacts/rust-linux/Aula-Control-Rust-Linux-x86_64
+          if [ -f "$RUST_LINUX" ]; then
+            gh release upload "$TAG" "$RUST_LINUX#Aula Control Rust for Linux (beta)" --clobber || echo "::warning::The Rust Linux file was not uploaded."
+          fi
 
   archive:
     needs: [extract, linux, release]
@@ -398,7 +461,7 @@ jobs:
 
   errors:
     # Puts the full log of every failed job into one text file.
-    needs: [extract, windows, linux, rust, release, archive]
+    needs: [extract, windows, linux, rust, rust-linux, release, archive]
     if: ${{ !cancelled() && contains(needs.*.result, 'failure') }}
     runs-on: ubuntu-latest
     permissions:
@@ -408,6 +471,10 @@ jobs:
         continue-on-error: true
         with:
           name: rust-log
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: rust-linux-log
       - name: Write build-errors.txt
         env:
           GH_TOKEN: ${{ github.token }}
@@ -426,6 +493,10 @@ jobs:
             if [ -f rust-log.txt ]; then
               printf '\n===== Rust build: full output =====\n'
               cat rust-log.txt
+            fi
+            if [ -f rust-linux-log.txt ]; then
+              printf '\n===== Rust Linux build: full output =====\n'
+              cat rust-linux-log.txt
             fi
           } > build-errors.txt
           echo "Something failed. Download build-errors from the Artifacts of this run." >> "$GITHUB_STEP_SUMMARY"
