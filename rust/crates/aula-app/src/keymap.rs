@@ -187,9 +187,7 @@ pub fn run(link: &mut impl Link, job: &Job) -> Result<Layers, CommError> {
 
 /// The layers as first seen, kept for "Restore".
 fn original_file(board: usize, layer: usize) -> Option<PathBuf> {
-    let base = std::env::var_os("APPDATA")?;
-    let name = format!("keys-original-{board}-{layer}.bin");
-    Some(PathBuf::from(base).join("Aula Control Rust").join(name))
+    crate::settings::path(&format!("keys-original-{board}-{layer}.bin"))
 }
 
 #[derive(Default)]

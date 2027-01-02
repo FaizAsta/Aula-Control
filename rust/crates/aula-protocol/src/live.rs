@@ -87,10 +87,53 @@ pub const F75_KEYS: [(u8, f32, f32, f32, f32); 80] = [
 pub const WIDTH: f32 = 16.0;
 pub const HEIGHT: f32 = 6.3;
 
+pub const F87_LEDS: [u8; 87] = [
+    0, 12, 18, 24, 30, 36, 42, 48, 54, 60, 66, 72, 78, 84, 90, 96, 1, 7, 13, 19, 25, 31, 37, 43,
+    49, 55, 61, 67, 73, 79, 85, 91, 97, 2, 8, 14, 20, 26, 32, 38, 44, 50, 56, 62, 68, 74, 80, 86,
+    92, 98, 3, 9, 15, 21, 27, 33, 39, 45, 51, 57, 63, 69, 81, 4, 10, 16, 22, 28, 34, 40, 46, 52,
+    58, 64, 82, 94, 5, 11, 17, 35, 53, 59, 65, 83, 89, 95, 101,
+];
+
+type Place = (u8, f32, f32, f32, f32);
+
+/// F87 keys on the same picture as `F75_KEYS`, placed from the (main, navigation) keys per row.
+fn f87_keys() -> Vec<Place> {
+    let rows = [(13, 3), (14, 3), (14, 3), (13, 0), (12, 1), (8, 3)];
+    let mut places = Vec::new();
+    for (row, (main, nav)) in rows.into_iter().enumerate() {
+        for i in 0..main + nav {
+            let x = if i < main {
+                (i as f32 + 0.5) / main as f32 * 15.0
+            } else {
+                // A lone navigation key is the up arrow, in the middle column.
+                15.75 + (i - main) as f32 + if nav == 1 { 1.0 } else { 0.0 }
+            };
+            places.push((x / 18.25 * WIDTH, (row as f32 + 0.5) / 6.0 * HEIGHT));
+        }
+    }
+    F87_LEDS.iter().zip(places).map(|(&led, (x, y))| (led, x, y, 0.0, 0.0)).collect()
+}
+
+/// An F75 picture redrawn for the F87: each key takes the nearest F75 key's colour.
+pub fn to_f87(rgb: &[[u8; 3]]) -> Vec<[u8; 3]> {
+    f87_keys()
+        .iter()
+        .map(|&(_, x, y, ..)| {
+            let far = |k: &Place| (k.1 + k.3 / 2.0 - x).powi(2) + (k.2 + k.4 / 2.0 - y).powi(2);
+            F75_KEYS.iter().zip(rgb).min_by(|a, b| far(a.0).total_cmp(&far(b.0))).map_or([0; 3], |k| *k.1)
+        })
+        .collect()
+}
+
+/// The lights of the board a frame of this length is for.
+fn keys_for(count: usize) -> Vec<Place> {
+    if count == F87_LEDS.len() { f87_keys() } else { F75_KEYS.to_vec() }
+}
+
 /// Cable: R G B for each of 126 light numbers. `rgb` follows `F75_KEYS`.
 pub fn cable_frame(rgb: &[[u8; 3]]) -> Vec<u8> {
     let mut out = vec![0u8; 126 * 3];
-    for (key, c) in F75_KEYS.iter().zip(rgb) {
+    for (key, c) in keys_for(rgb.len()).iter().zip(rgb) {
         let at = usize::from(key.0) * 3;
         if let Some(slot) = out.get_mut(at..at + 3) {
             slot.copy_from_slice(c);
@@ -103,7 +146,7 @@ pub fn cable_frame(rgb: &[[u8; 3]]) -> Vec<u8> {
 pub fn dongle_frame(rgb: &[[u8; 3]]) -> Vec<u8> {
     let mut sums = [[0u32; 3]; 8];
     let mut leds: [Vec<u8>; 8] = Default::default();
-    for (&(led, x, _, w, _), c) in F75_KEYS.iter().zip(rgb) {
+    for (&(led, x, _, w, _), c) in keys_for(rgb.len()).iter().zip(rgb) {
         let band = (((x + w / 2.0) / WIDTH * 8.0).floor() as usize).min(7);
         for k in 0..3 {
             sums[band][k] += u32::from(c[k]);

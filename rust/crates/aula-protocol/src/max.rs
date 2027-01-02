@@ -217,6 +217,54 @@ pub fn key_color_steps(table: &[u8; TABLE]) -> Vec<Step> {
     steps
 }
 
+/// One key layer (0 normal, 1 under Fn) from the app's key codes, four bytes per key. A zero
+/// record keeps the factory key. `None` for a code this keyboard cannot take.
+pub fn key_map_steps(layer: u8, codes: &[u8]) -> Option<Vec<Step>> {
+    let mut t = [0; TABLE];
+    for (i, code) in codes.chunks_exact(4).enumerate() {
+        let record = match *code {
+            [0, 0, 0, 0] => continue,
+            [0, mods, 0, usage] => [2, mods, usage, 0],
+            [2, 0, hi, lo] => [3, lo, hi, 0],
+            _ => return None,
+        };
+        if i * 4 + 4 > TABLE - 2 {
+            return None;
+        }
+        t[i * 4..i * 4 + 4].copy_from_slice(&record);
+    }
+    (t[TABLE - 2], t[TABLE - 1]) = (0xaa, 0x55);
+    let select = if layer == 0 { 0x11 } else { 0x27 };
+    let mut steps = vec![begin(), (command(select, &[(8, KEY_PACKETS as u8)]), Kind::Ack)];
+    for chunk in t.as_chunks::<PACKET>().0 {
+        steps.push((*chunk, Kind::Send));
+    }
+    steps.extend([apply(), save()]);
+    Some(steps)
+}
+
+/// Puts the keyboard in live mode. `now` is year-2000, month, day, hour, minute, second, weekday.
+pub fn live_begin(now: [u8; 7]) -> [Packet; 4] {
+    let mut clock = [0; PACKET];
+    clock[1] = 1;
+    clock[2] = 0x5a;
+    clock[3..9].copy_from_slice(&now[..6]);
+    clock[10] = now[6];
+    (clock[62], clock[63]) = (0xaa, 0x55);
+    [command(0x18, &[]), command(0x28, &[(8, 1)]), clock, command(0x02, &[])]
+}
+
+/// One picture, never written to flash: `04 20`, 8 pages of `light r g b`, `04 02`.
+pub fn live_frame(lights: &[(u8, [u8; 3])]) -> [Packet; 10] {
+    let mut out = [[0; PACKET]; 10];
+    out[0] = command(0x20, &[(8, 8)]);
+    for (i, &(led, [r, g, b])) in lights.iter().take(8 * PACKET / 4).enumerate() {
+        out[1 + i * 4 / PACKET][i * 4 % PACKET..][..4].copy_from_slice(&[led, r, g, b]);
+    }
+    out[9] = command(0x02, &[]);
+    out
+}
+
 pub fn settings_steps(s: &Settings) -> Vec<Step> {
     let mut p = [0; PACKET];
     p[1] = 0x01;
@@ -274,4 +322,22 @@ pub fn parse_battery(d: &[u8]) -> Option<u8> {
         [0x20, 0x01, _, p, ..] if (1..=100).contains(p) => Some(*p),
         _ => None,
     }
+}
+
+/// The commands before and after a screen picture of `chunks` 4096-byte pieces.
+pub fn screen_steps(chunks: u16) -> ([Step; 2], [Step; 1]) {
+    let [lo, hi] = chunks.to_le_bytes();
+    let header = command(0x72, &[(2, 1), (8, lo), (9, hi)]);
+    ([begin(), (header, Kind::Ack)], [(command(0x02, &[]), Kind::Ack)])
+}
+
+/// A 256-byte header (count, delays in 2 ms ticks), then 128 x 128 RGB565 frames.
+pub fn screen_stream(frames: &[(u32, Vec<u8>)]) -> Vec<u8> {
+    let mut s = vec![0; (256 + frames.len() * 32768).div_ceil(4096) * 4096];
+    s[0] = frames.len() as u8;
+    for (i, (ms, px)) in frames.iter().enumerate() {
+        s[1 + i] = ms.div_ceil(2).clamp(1, 255) as u8;
+        s[256 + i * 32768..][..32768].copy_from_slice(px);
+    }
+    s
 }

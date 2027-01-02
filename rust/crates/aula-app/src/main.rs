@@ -17,6 +17,9 @@ mod link;
 mod max_memory;
 mod max_ui;
 mod motion;
+mod screen;
+mod music;
+mod nowplaying;
 mod preview;
 mod settings;
 mod switch;
@@ -2486,12 +2489,7 @@ const F75_LED: [u8; 80] = [
     39, 45, 51, 57, 63, 69, 81, 87, 4, 10, 16, 22, 28, 34, 40, 46, 52, 58, 64, 70, 82, 88, 5, 11,
     17, 35, 53, 59, 77, 83, 89,
 ];
-const F87_LED: [u8; 87] = [
-    0, 12, 18, 24, 30, 36, 42, 48, 54, 60, 66, 72, 78, 84, 90, 96, 1, 7, 13, 19, 25, 31, 37, 43,
-    49, 55, 61, 67, 73, 79, 85, 91, 97, 2, 8, 14, 20, 26, 32, 38, 44, 50, 56, 62, 68, 74, 80, 86,
-    92, 98, 3, 9, 15, 21, 27, 33, 39, 45, 51, 57, 63, 69, 81, 4, 10, 16, 22, 28, 34, 40, 46, 52,
-    58, 64, 82, 94, 5, 11, 17, 35, 53, 59, 65, 83, 89, 95, 101,
-];
+const F87_LED: [u8; 87] = aula_protocol::live::F87_LEDS;
 
 const MAX_LED: [u8; 80] = [
     1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
@@ -2505,6 +2503,7 @@ fn leds(board: usize) -> &'static [u8] {
         0 | 1 => &F75_LED,
         2 => &F87_LED,
         3 => &MAX_LED,
+        4 => &aula_protocol::he::LEDS,
         _ => &[],
     }
 }
@@ -2562,6 +2561,14 @@ struct App {
     gif: Option<(String, gif::Frames)>,
     gif_bright: u32,
     gif_speed: u32,
+    /// The music rhythm and screen sync threads.
+    live_fx: [Option<std::thread::JoinHandle<Result<(), String>>>; 2],
+    cover: Option<nowplaying::Watch>,
+    tkl: bool,
+    /// The picture ready for the F75 Max screen: stream, frame count, preview.
+    tft: Option<(Vec<u8>, usize, egui::ColorImage)>,
+    tft_texture: Option<egui::TextureHandle>,
+    tft_note: (String, bool),
     playing: bool,
     /// Battery readings of the connected keyboard, and what the last one said.
     history: Vec<battery::Reading>,
@@ -2675,6 +2682,12 @@ impl App {
             gif: None,
             gif_bright: 100,
             gif_speed: 100,
+            live_fx: [None, None],
+            cover: None,
+            tkl: false,
+            tft: None,
+            tft_texture: None,
+            tft_note: (String::new(), false),
             playing: false,
             history: Vec::new(),
             charging: false,
@@ -3004,6 +3017,8 @@ impl App {
                     // The Max has its own board; no other keyboard may be shown as one.
                     if view.max.is_some() {
                         self.board = 3;
+                    } else if label.contains("F75 HE") {
+                        self.board = 4;
                     } else if self.board >= 3 {
                         self.board = 0;
                     }
@@ -3076,6 +3091,7 @@ impl App {
                     }
                 }
                 link::Reply::HistoryCleared => self.history.clear(),
+                link::Reply::Screen(text, busy) => self.tft_note = (text, busy),
                 link::Reply::Playing(on) => self.playing = on,
                 link::Reply::Lost => {
                     self.keys = keymap::State::default();
@@ -3229,7 +3245,7 @@ impl App {
                 ui,
                 p,
                 rc(790.0, 229.0, 180.0, 28.0),
-                "It is an F75 Max",
+                if f.family == Family::He { "It is an F75 HE" } else { "It is an F75 Max" },
                 false,
             )
         {
@@ -3261,9 +3277,9 @@ impl App {
                 self.board = model;
                 next = Some(0);
             } else if f.ask {
-                self.note = "Its name does not say it is an F75 Max. If it is one, confirm it with the button first.".to_owned();
+                self.note = "Its name does not say which model it is. If it is yours, confirm it with the button first.".to_owned();
             } else if f.refused {
-                self.note = "This is another AULA model on the F75 Max\u{2019}s USB ids, so nothing is sent to it.".to_owned();
+                self.note = "This is another AULA model on the same USB ids, so nothing is sent to it.".to_owned();
             } else if f.supported {
                 self.board = model;
                 *self.flag("open", false) = true;
@@ -4375,15 +4391,94 @@ impl App {
         motion::shift(ui.ctx(), from_right, down, 1.0, rect.center());
     }
 
+    /// The F75 HE has no Snake of its own, so the app draws it.
+    fn snake_fx(&mut self, ui: &mut egui::Ui, p: Pal) {
+        group(ui, p, |ui| {
+            ui.label(RichText::new(tr("Snake")).size(15.0).family(FontFamily::Name("bold".into())));
+            ui.label(RichText::new(tr("Drawn by this app, so it runs only while the app is open.")).size(13.0).color(p.muted));
+            let slider = percent_slider(ui, p, 11, "Speed", &mut self.gif_speed, 25..=300);
+            let mut start = self.playing && slider.changed();
+            if self.playing {
+                if pill_btn(ui, p, "Stop", true, false) {
+                    self.link.send(link::Command::Stop);
+                }
+            } else if pill_btn(ui, p, "Play on keyboard", self.live.is_some(), true) {
+                start = true;
+            }
+            if !start {
+                return;
+            }
+            // Row by row, every other row backwards.
+            let mut path: Vec<usize> = Vec::new();
+            let mut first = 0;
+            for (row, len) in [13, 15, 15, 14, 14, 9].into_iter().enumerate() {
+                if row % 2 == 0 {
+                    path.extend(first..first + len);
+                } else {
+                    path.extend((first..first + len).rev());
+                }
+                first += len;
+            }
+            let chosen = self.live.as_ref().filter(|_| self.color_index < 7).map(|l| l.view.palette[usize::from(self.color_index)]);
+            let ms = 2100 / self.gif_speed.max(1);
+            let frames = (0..160u16)
+                .map(|step| {
+                    let mut picture = vec![[0u8; 3]; 80];
+                    for (at, &key) in path.iter().enumerate() {
+                        let behind = (f32::from(step) / 2.0 - at as f32).rem_euclid(80.0);
+                        let f = if behind < 10.0 { 1.0 - behind / 10.0 } else { (behind - 79.0).max(0.0) };
+                        let colour = chosen.unwrap_or_else(|| {
+                            let h = hue(behind / 12.0);
+                            [h.r(), h.g(), h.b()]
+                        });
+                        picture[key] = colour.map(|v| (f32::from(v) * f) as u8);
+                    }
+                    (ms, picture)
+                })
+                .collect();
+            self.link.send(link::Command::Play(frames));
+        });
+    }
+
     /// The Custom side of the Lighting page: effects drawn by the app.
     fn custom_fx(&mut self, ui: &mut egui::Ui, p: Pal) {
+        if self.board == 4 {
+            self.snake_fx(ui, p);
+        }
+        for i in 0..2 {
+            if self.live_fx[i].as_ref().is_some_and(std::thread::JoinHandle::is_finished)
+                && let Some(Ok(Err(e))) = self.live_fx[i].take().map(std::thread::JoinHandle::join)
+            {
+                self.note = e;
+                self.link.send(link::Command::Stop);
+            }
+        }
+        group(ui, p, |ui| {
+            let ready = self.live.is_some();
+            for (i, name) in ["music rhythm", "screen sync"].into_iter().enumerate() {
+                let on = self.live_fx[i].is_some();
+                let label = format!("{} {name}", if on { "Stop" } else { "Start" });
+                if pill_btn(ui, p, &label, ready, true) && ready {
+                    if on {
+                        self.live_fx[i] = None;
+                        self.link.send(link::Command::Stop);
+                    } else {
+                        // Starting one ends the other: the link drops the old frame.
+                        let frame = music::Frame::new(vec![[0; 3]; 80].into());
+                        self.link.send(link::Command::Music(frame.clone()));
+                        let run = [music::run, screen::run][i];
+                        self.live_fx[i] = Some(std::thread::spawn(move || run(frame)));
+                    }
+                }
+            }
+        });
         group(ui, p, |ui| {
             ui.label(
                 RichText::new(tr("GIF lighting"))
                     .size(15.0)
                     .family(FontFamily::Name("bold".into())),
             );
-            let ready = self.live.is_some() && self.board <= 1;
+            let ready = self.live.as_ref().is_some_and(|l| self.board != 3 || l.view.max.is_some());
             let name = self.gif.as_ref().map_or("No GIF chosen", |g| g.0.as_str());
             ui.label(RichText::new(name).size(13.0).color(p.muted));
             ui.add_space(8.0);
@@ -4626,7 +4721,7 @@ impl App {
                 if self.board == 3 && turns {
                     self.direction_group(ui, p);
                 }
-                if self.board != 3 {
+                if self.board < 3 {
                     group(ui, p, |ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         row(ui, p, "Lights turn off after", "", |ui| {
@@ -4904,6 +4999,87 @@ impl App {
         ui.label(RichText::new(note).size(13.0).color(p.muted));
     }
 
+    /// Sends a new song's cover to the screen once it is free.
+    fn cover_tick(&mut self, ctx: &egui::Context) {
+        if self.tkl != (self.board == 2) {
+            self.tkl = !self.tkl;
+            self.link.send(link::Command::Tkl(self.tkl));
+        }
+        let Some(watch) = self.cover.as_mut() else { return };
+        ctx.request_repaint_after(std::time::Duration::from_secs(1));
+        while watch.rx.try_recv().is_ok() {
+            watch.pending = true;
+        }
+        let cable = self.live.as_ref().is_some_and(|l| l.view.max.as_ref().is_some_and(|m| m.cable));
+        if !watch.pending || !cable || self.tft_note.1 {
+            return;
+        }
+        watch.pending = false;
+        match gif::screen(&watch.file) {
+            Ok((frames, first)) => {
+                let preview = egui::ColorImage::from_rgba_unmultiplied([128, 128], first.as_raw());
+                let stream = aula_protocol::max::screen_stream(&frames);
+                self.tft = Some((stream.clone(), frames.len(), preview));
+                self.tft_texture = None;
+                self.tft_note = ("Sending 0%".to_owned(), true);
+                self.link.send(link::Command::Screen(stream));
+            }
+            Err(e) => self.tft_note = (format!("Could not open the song cover: {e}"), false),
+        }
+    }
+
+    fn tft_page(&mut self, ui: &mut egui::Ui, p: Pal) {
+        card(ui, p, "TFT screen", |ui| {
+            let idle = !self.tft_note.1;
+            let label = if self.cover.is_some() { "Stop song cover" } else { "Show song cover" };
+            if pill_btn(ui, p, label, true, false) && self.cover.take().is_none() {
+                match nowplaying::Watch::start() {
+                    Ok(watch) => self.cover = Some(watch),
+                    Err(e) => self.tft_note = (format!("Could not read the song: {e}"), false),
+                }
+            }
+            ui.add_space(8.0);
+            if pill_btn(ui, p, "Choose picture or GIF", idle, false)
+                && idle
+                && let Some(path) = rfd::FileDialog::new().add_filter("Picture or GIF", &["gif", "png", "jpg", "jpeg", "webp", "bmp"]).pick_file()
+            {
+                match gif::screen(&path) {
+                    Ok((frames, first)) => {
+                        let preview = egui::ColorImage::from_rgba_unmultiplied([128, 128], first.as_raw());
+                        self.tft = Some((aula_protocol::max::screen_stream(&frames), frames.len(), preview));
+                        self.tft_texture = None;
+                        self.tft_note = (String::new(), false);
+                    }
+                    Err(e) => self.tft_note = (format!("Could not open that file: {e}"), false),
+                }
+            }
+            if let Some((_, count, preview)) = &self.tft {
+                let texture = self.tft_texture.get_or_insert_with(|| ui.ctx().load_texture("tft", preview.clone(), Default::default()));
+                ui.add_space(8.0);
+                ui.image((texture.id(), vec2(256.0, 256.0)));
+                ui.label(format!("{count} frame(s)"));
+            }
+            let cable = self.live.as_ref().is_some_and(|l| l.view.max.as_ref().is_some_and(|m| m.cable));
+            let ready = cable && !self.tft_note.1 && self.tft.is_some();
+            ui.add_space(8.0);
+            if pill_btn(ui, p, "Send to keyboard", ready, true)
+                && ready
+                && let Some((stream, ..)) = &self.tft
+            {
+                self.link.send(link::Command::Screen(stream.clone()));
+                self.tft_note = ("Sending 0%".to_owned(), true);
+            }
+            let note = if !self.tft_note.0.is_empty() {
+                self.tft_note.0.clone()
+            } else if cable {
+                "Close AULA's own software before sending.".to_owned()
+            } else {
+                "Connect the F75 Max with its USB-C cable to send.".to_owned()
+            };
+            ui.label(RichText::new(note).size(13.0).color(p.muted));
+        });
+    }
+
     fn keys_page(&mut self, ui: &mut egui::Ui, p: Pal) {
         let model = self.board;
         let board = &BOARDS[model];
@@ -4911,7 +5087,7 @@ impl App {
         let find = |name: &str| BOARDS[model].keys.iter().position(|k| k.short == name).and_then(led_of);
         let fnk = find("Fn");
         // The F75 Max stores its keys another way, which is not ported yet.
-        let ready = self.live.is_some() && model != 3;
+        let ready = self.live.as_ref().is_some_and(|l| (model == 3) == l.view.max.is_some());
         if !ready || self.keys.board != model {
             self.keys = keymap::State {
                 board: model,
@@ -5244,11 +5420,26 @@ impl App {
                     });
                 });
                 section(ui, p, "Backup", |ui| {
-                    let hint = "Importing loads settings into the preview. Nothing is written until you press Apply.";
+                    let hint = "Importing writes the saved settings to the keyboard right away.";
                     row(ui, p, "Keyboard settings", hint, |ui| {
                         let _ = plain_btn(ui, p, tr("Load original"));
-                        let _ = plain_btn(ui, p, tr("Import"));
-                        let _ = plain_btn(ui, p, tr("Export"));
+                        for (label, import) in [("Import", true), ("Export", false)] {
+                            if !plain_btn(ui, p, tr(label)).clicked() || self.live.is_none() {
+                                continue;
+                            }
+                            let dialog = rfd::FileDialog::new().add_filter("Backup", &["json"]);
+                            let path = if import {
+                                dialog.pick_file()
+                            } else {
+                                dialog.set_file_name("aula-backup.json").save_file()
+                            };
+                            if let Some(path) = path {
+                                if let Some(l) = self.live.as_mut() {
+                                    l.busy = true;
+                                }
+                                self.link.send(link::Command::Backup(path, import));
+                            }
+                        }
                     });
                 });
             }
@@ -6329,6 +6520,7 @@ impl App {
             0 => self.lighting(ui, p, board),
             1 => self.perkey(ui, p),
             2 => self.keys_page(ui, p),
+            3 => self.tft_page(ui, p),
             4 => self.settings(ui, p),
             5 => self.battery(ui, p),
             _ => card(ui, p, "Not built yet", |ui| {
@@ -6364,6 +6556,7 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.cover_tick(ui.ctx());
         let auto = *self.flag("update", true);
         let beta = *self.flag("beta", false);
         self.updates.frame(ui.ctx(), auto, beta);

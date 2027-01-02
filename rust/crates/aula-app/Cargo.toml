@@ -13,9 +13,14 @@ eframe = "=0.37.0"
 rfd = "0.15"
 aula-device = { path = "../aula-device" }
 aula-protocol = { path = "../aula-protocol" }
+# Updates: HTTPS through Windows' own TLS, and the SHA-256 check.
+ureq = { version = "3", default-features = false, features = ["native-tls"] }
+sha2 = "0.10"
 image = { version = "0.25", default-features = false, features = ["webp", "png", "jpeg", "gif", "bmp"] }
 
 [target.'cfg(windows)'.dependencies]
+# The song cover, from the Windows media session.
+windows = { version = "0.62", features = ["Foundation", "Media_Control", "Storage_Streams"] }
 # The same winit that eframe uses, for the Windows-only window setting in main().
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 

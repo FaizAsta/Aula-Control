@@ -7,5 +7,9 @@ license.workspace = true
 [dependencies]
 aula-protocol = { path = "../aula-protocol" }
 
+# Linux: talks to /dev/hidraw in pure Rust (no libudev, no C hidapi).
+[target.'cfg(target_os = "linux")'.dependencies]
+hidapi = { version = "=2.6.6", default-features = false, features = ["linux-native-basic-udev"] }
+
 [target.'cfg(windows)'.dependencies]
 hidapi = { version = "=2.6.6", default-features = false, features = ["windows-native"] }

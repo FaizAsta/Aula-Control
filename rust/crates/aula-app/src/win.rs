@@ -86,7 +86,41 @@ pub fn utc_offset_ms() -> i64 {
 
 #[cfg(not(windows))]
 pub fn utc_offset_ms() -> i64 {
-    0
+    i64::from(local().gmtoff) * 1000
+}
+
+/// The C library's `struct tm` on Linux.
+#[cfg(not(windows))]
+#[repr(C)]
+pub struct Tm {
+    pub sec: i32,
+    pub min: i32,
+    pub hour: i32,
+    pub day: i32,
+    /// 0 is January.
+    pub month: i32,
+    /// Years since 1900.
+    pub year: i32,
+    /// 0 is Sunday.
+    pub weekday: i32,
+    yearday: i32,
+    dst: i32,
+    pub gmtoff: std::ffi::c_long,
+    zone: *const std::ffi::c_char,
+}
+
+/// The local time now.
+#[cfg(not(windows))]
+pub fn local() -> Tm {
+    unsafe extern "C" {
+        fn localtime_r(time: *const std::ffi::c_long, out: *mut Tm) -> *mut Tm;
+    }
+    let now = (now_ms() / 1000) as std::ffi::c_long;
+    // SAFETY: all zeros is a valid `Tm` (its pointer is then null).
+    let mut tm: Tm = unsafe { std::mem::zeroed() };
+    // SAFETY: both pointers are valid for the whole call.
+    unsafe { localtime_r(&now, &mut tm) };
+    tm
 }
 
 #[cfg(test)]

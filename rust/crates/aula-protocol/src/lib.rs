@@ -7,3 +7,4 @@ pub mod devices;
 pub mod f75;
 pub mod live;
 pub mod max;
+pub mod he;

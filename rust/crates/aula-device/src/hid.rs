@@ -1,4 +1,4 @@
-//! The real USB link (Windows): finds the keyboard's HID interfaces and reads and
+//! The real USB link (Windows and Linux): finds the keyboard's HID interfaces and reads and
 //! writes reports through `hidapi`.
 
 use crate::transport::{FeatureIo, PacketIo};

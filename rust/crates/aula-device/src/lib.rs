@@ -3,9 +3,11 @@
 //! without hardware.
 
 pub mod engine;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
+pub mod he;
+#[cfg(any(windows, target_os = "linux"))]
 pub mod hid;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub mod max;
 pub mod mock;
 pub mod transport;

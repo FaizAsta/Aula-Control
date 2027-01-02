@@ -1,19 +1,24 @@
-//! Updates and "What's new", as in the current app (updater.js). It uses the curl.exe and
-//! certutil.exe that come with Windows, so it needs no new crates.
+//! Updates and "What's new", as in the current app (updater.js). Downloads use ureq
+//! (with Windows' own TLS and certificates) and checksums use sha2.
 
 use crate::motion;
 use eframe::egui::{self, vec2};
+use sha2::{Digest, Sha256};
 use std::fs;
+use std::io::{ErrorKind, Read, Write};
 use std::iter::Peekable;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant};
+use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 const API: &str = "https://api.github.com/repos/FaizAsta/Aula-Control/releases";
 const PAGE: &str = "https://github.com/FaizAsta/Aula-Control/releases";
 const FILES: &str = "https://github.com/FaizAsta/Aula-Control/releases/download/";
+/// The release file this app updates itself from on Linux.
+const LINUX_FILE: &str = "Aula-Control-Rust-Linux-x86_64";
 const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 
 // ---- versions: beta.2 is newer than beta.1, and the final release is newer than its betas
@@ -172,30 +177,30 @@ struct Release {
     sha: String,
 }
 
-fn tool(name: &str) -> Command {
-    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-    #[allow(unused_mut)]
-    let mut c = Command::new(PathBuf::from(root).join("System32").join(name));
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        c.creation_flags(0x0800_0000); // no console window
-    }
-    c
+/// HTTPS only, redirects followed, proxy taken from the usual environment variables.
+fn agent(status_is_error: bool, limit: Option<Duration>) -> ureq::Agent {
+    let tls = TlsConfig::builder()
+        .provider(TlsProvider::NativeTls)
+        .root_certs(RootCerts::PlatformVerifier)
+        .build();
+    ureq::Agent::config_builder()
+        .tls_config(tls)
+        .https_only(true)
+        .http_status_as_error(status_is_error)
+        .timeout_connect(Some(Duration::from_secs(30)))
+        .timeout_global(limit)
+        .user_agent("aula-control-updater")
+        .build()
+        .new_agent()
 }
 
 /// The HTTP status and the reply.
-fn fetch(url: &str) -> Option<(u32, Json)> {
-    let out = tool("curl.exe")
-        .args(["-sS", "-L", "--proto", "=https", "--max-time", "15", "-A", "aula-control-updater"])
-        .args(["-w", "\n%{http_code}", url])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    let (body, code) = text.rsplit_once('\n')?;
+fn fetch(url: &str) -> Option<(u16, Json)> {
+    let mut reply = agent(false, Some(Duration::from_secs(15))).get(url).call().ok()?;
+    let code = reply.status().as_u16();
+    let body = reply.body_mut().read_to_string().ok()?;
     let json = value(&mut body.chars().peekable()).unwrap_or(Json::Other);
-    Some((code.trim().parse().ok()?, json))
+    Some((code, json))
 }
 
 fn notes_of(release: &Json) -> String {
@@ -241,7 +246,7 @@ fn check_now(beta: bool) -> Result<Option<Release>, &'static str> {
             let rust = assets.iter().find(|a| {
                 let name = a.get("name").str();
                 name.starts_with("Aula-Control-Rust")
-                    && name.ends_with(".exe")
+                    && if cfg!(windows) { name.ends_with(".exe") } else { name == LINUX_FILE }
                     && a.get("browser_download_url").str().starts_with(FILES)
             });
             if let Some(a) = rust {
@@ -260,39 +265,48 @@ fn check_now(beta: bool) -> Result<Option<Release>, &'static str> {
 /// Downloads next to the running exe and checks the size and checksum.
 fn download(r: &Release, progress: impl Fn(f32)) -> Option<()> {
     let new = std::env::current_exe().ok()?.with_extension("new");
-    let mut child = tool("curl.exe")
-        .args(["-sS", "-L", "--fail", "--proto", "=https", "-o"])
-        .arg(&new)
-        .arg(&r.url)
-        .spawn()
-        .ok()?;
-    let ok = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status.success(),
-            Ok(None) => {
-                let got = fs::metadata(&new).map_or(0, |m| m.len());
-                progress(got as f32 / r.size.max(1) as f32);
-                thread::sleep(Duration::from_millis(200));
-            }
-            Err(_) => break false,
-        }
-    };
-    let whole = ok && (r.size == 0 || fs::metadata(&new).is_ok_and(|m| m.len() == r.size));
-    let matches = whole
-        && (r.sha.is_empty()
-            || tool("certutil.exe")
-                .arg("-hashfile")
-                .arg(&new)
-                .arg("SHA256")
-                .output()
-                .is_ok_and(|o| {
-                    String::from_utf8_lossy(&o.stdout)
-                        .lines()
-                        .any(|l| l.replace(' ', "").trim().eq_ignore_ascii_case(&r.sha))
-                }));
-    if !matches {
+    // No limit on the whole download: a slow line may need minutes.
+    let done = agent(true, None)
+        .get(&r.url)
+        .call()
+        .ok()
+        .and_then(|reply| save(reply.into_body().into_reader(), &new, r.size, &r.sha, progress));
+    if done.is_none() {
         let _ = fs::remove_file(&new);
     }
+    // A downloaded file is not runnable on Linux until it is marked so.
+    #[cfg(unix)]
+    if done.is_some() {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&new, fs::Permissions::from_mode(0o755)).ok()?;
+    }
+    done
+}
+
+/// Writes `from` to `path`. Succeeds only if the size and the SHA-256 match (when known).
+fn save(mut from: impl Read, path: &Path, size: u64, sha: &str, progress: impl Fn(f32)) -> Option<()> {
+    let mut file = fs::File::create(path).ok()?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0; 64 * 1024];
+    let mut got = 0u64;
+    let mut told = Instant::now();
+    loop {
+        let n = match from.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(_) => return None,
+        };
+        file.write_all(&buf[..n]).ok()?;
+        hasher.update(&buf[..n]);
+        got += n as u64;
+        if told.elapsed() >= Duration::from_millis(200) {
+            told = Instant::now();
+            progress(got as f32 / size.max(1) as f32);
+        }
+    }
+    let hex: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    let matches = (size == 0 || got == size) && (sha.is_empty() || hex.eq_ignore_ascii_case(sha));
     matches.then_some(())
 }
 
@@ -311,8 +325,7 @@ fn install() -> std::io::Result<()> {
 }
 
 fn data_file(name: &str) -> Option<PathBuf> {
-    let base = std::env::var_os("APPDATA")?;
-    Some(PathBuf::from(base).join("Aula Control Rust").join(name))
+    crate::settings::path(name)
 }
 
 /// Remembers the version that has run, so "What's new" shows once per update.
@@ -552,5 +565,20 @@ fn markdown(ui: &mut egui::Ui, md: &str) {
         } else {
             ui.label(t);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_download_is_accepted_only_when_size_and_checksum_match() {
+        let path = std::env::temp_dir().join("aula-update-test.new");
+        let sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert!(save(&b"abc"[..], &path, 3, sha, |_| {}).is_some());
+        assert!(save(&b"abc"[..], &path, 4, sha, |_| {}).is_none());
+        assert!(save(&b"abd"[..], &path, 3, sha, |_| {}).is_none());
+        let _ = fs::remove_file(path);
     }
 }

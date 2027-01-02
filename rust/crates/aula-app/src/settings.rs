@@ -10,8 +10,15 @@ const SETTINGS: &str = "settings.txt";
 
 /// Where the app keeps its files (`None` without `%APPDATA%`).
 pub fn path(name: &str) -> Option<PathBuf> {
-    let base = std::env::var_os("APPDATA")?;
-    Some(PathBuf::from(base).join("Aula Control Rust").join(name))
+    #[cfg(windows)]
+    let base = PathBuf::from(std::env::var_os("APPDATA")?);
+    // Linux: $XDG_CONFIG_HOME, or else ~/.config.
+    #[cfg(not(windows))]
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    Some(base.join("Aula Control Rust").join(name))
 }
 
 pub fn read_text(name: &str) -> String {

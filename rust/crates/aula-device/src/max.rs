@@ -15,6 +15,7 @@ const BATTERY_WAIT: Duration = Duration::from_millis(1500);
 pub struct Max {
     dev: HidDevice,
     wired: bool,
+    screen: Option<std::ffi::CString>,
 }
 
 impl Max {
@@ -23,7 +24,38 @@ impl Max {
         let page = if wired { 0xff13 } else { 0xff60 };
         let (_, path) = found.candidates.iter().find(|c| c.0 == page).ok_or("The F75 Max lighting interface was not found.")?;
         let dev = HidApi::new().and_then(|api| api.open_path(path)).map_err(|e| e.to_string())?;
-        Ok(Self { dev, wired })
+        let screen = found.candidates.iter().find(|c| wired && c.0 == 0xff68).map(|c| c.1.clone());
+        Ok(Self { dev, wired, screen })
+    }
+
+    /// Sends a screen stream. Every piece is acknowledged before the next one goes.
+    pub fn upload_screen(&self, stream: &[u8], step: &mut dyn FnMut(usize, usize)) -> Result<(), String> {
+        let path = self.screen.as_ref().ok_or("The screen interface was not found. Use the USB-C cable and close AULA's software.")?;
+        let screen = HidApi::new().and_then(|api| api.open_path(path)).map_err(|e| e.to_string())?;
+        let total = stream.len() / 4096;
+        let (before, after) = m::screen_steps(u16::try_from(total).map_err(|e| e.to_string())?);
+        let mut reply = [0u8; 65];
+        self.run(&before)?;
+        // Drop answers left over from an earlier upload.
+        while screen.read_timeout(&mut reply, 0).map_err(|e| e.to_string())? > 0 {}
+        for (i, chunk) in stream.chunks_exact(4096).enumerate() {
+            let mut out = vec![0u8]; // report id
+            out.extend_from_slice(chunk);
+            screen.write(&out).map_err(|e| e.to_string())?;
+            let end = Instant::now() + Duration::from_secs(4);
+            loop {
+                let n = screen.read_timeout(&mut reply, 100).map_err(|e| e.to_string())?;
+                if reply[..n].windows(3).take(2).any(|w| w == [0x01, 0x5a, 0x02]) {
+                    break;
+                }
+                if Instant::now() >= end {
+                    return Err(format!("The screen did not answer piece {} of {total}.", i + 1));
+                }
+            }
+            step(i + 1, total);
+        }
+        self.run(&after)?;
+        Ok(())
     }
 
     pub fn wired(&self) -> bool {
@@ -89,6 +121,39 @@ impl Max {
         let table = m::key_color_table(keys).ok_or("A light is outside the key table.")?;
         let first = self.run(&m::user_defined_steps(m::FULL_BRIGHT))?;
         Ok(self.run(&m::key_color_steps(&table))? && first)
+    }
+
+    pub fn set_key_map(&self, layer: u8, codes: &[u8]) -> Result<bool, String> {
+        if !self.wired {
+            return Err("Key assignment on the F75 Max needs the USB-C cable.".to_owned());
+        }
+        let steps = m::key_map_steps(layer, codes).ok_or("That cannot be written on the F75 Max.")?;
+        self.run(&steps)
+    }
+
+    /// Sends live-stream packets with the vendor driver's pauses. Nothing is acknowledged.
+    pub fn stream(&self, packets: &[[u8; 64]], frame: bool) -> Result<(), String> {
+        if !self.wired {
+            return Err("GIF lighting on the F75 Max needs the USB-C cable.".to_owned());
+        }
+        for (i, bytes) in packets.iter().enumerate() {
+            let page = frame && i > 0 && i + 1 < packets.len();
+            let mut out = [0u8; 65];
+            out[1..].copy_from_slice(bytes);
+            self.dev.send_feature_report(&out).map_err(|e| e.to_string())?;
+            sleep(Duration::from_millis(if page { 3 } else { 7 }));
+            if !page {
+                // The answer is read and thrown away.
+                let _ = self.dev.get_feature_report(&mut [0u8; 65]);
+            }
+            if frame && i + 2 == packets.len() {
+                sleep(Duration::from_millis(6));
+            }
+        }
+        if !frame {
+            sleep(Duration::from_millis(200));
+        }
+        Ok(())
     }
 
     /// Response, sleep, key locks and the Fn switch. Over 2.4G the key locks are not sent.

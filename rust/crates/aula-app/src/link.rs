@@ -5,7 +5,9 @@ use crate::battery::{self, Reading};
 use crate::max_memory::{self, Memory};
 use crate::win;
 use aula_device::hid::{self, Found, HidFeatureIo, HidPacketIo};
+use aula_device::he::He;
 use aula_device::max::Max;
+use aula_protocol::he;
 use aula_device::{Blocks, CommError, Engine, FeatureTransport, Link, Probe, Transport};
 use aula_protocol::devices::{DEVICES, Family, LinkKind};
 use aula_protocol::f75 as p;
@@ -132,6 +134,14 @@ pub enum Command {
     /// Loop these (milliseconds, colour per key) frames on the keyboard.
     Play(Vec<(u32, Vec<[u8; 3]>)>),
     Stop,
+    /// A screen stream for the F75 Max.
+    Screen(Vec<u8>),
+    /// Shows whatever the sound thread last drew.
+    Music(crate::music::Frame),
+    /// App-drawn effects are going to an F87.
+    Tkl(bool),
+    /// Backup file path; true imports it, false exports.
+    Backup(std::path::PathBuf, bool),
 }
 
 pub enum Reply {
@@ -151,6 +161,8 @@ pub enum Reply {
     /// The keyboard went away (unplugged or out of range).
     Lost,
     Playing(bool),
+    /// What the screen upload is doing, and whether it is still going.
+    Screen(String, bool),
 }
 
 pub struct Handle {
@@ -177,6 +189,8 @@ impl Handle {
                 read_at: Instant::now(),
                 links_at: Instant::now(),
                 play: None,
+                music: None,
+                tkl: false,
                 fails: 0,
             };
             worker.run(cmds);
@@ -250,6 +264,15 @@ enum Access {
 
 /// Other AULA models use the F75 Max's ids, so for those the name decides.
 fn access(f: &Found, confirmed: &BTreeSet<(u16, u16)>) -> Access {
+    if f.device.id == "he-dongle" {
+        // The receiver is shared with other Hall-effect boards.
+        return match he::name_model(&f.product) {
+            Some(true) => Access::Yes,
+            Some(false) => Access::No,
+            None if confirmed.contains(&(f.device.vid, f.device.pid)) => Access::Yes,
+            None => Access::Ask,
+        };
+    }
     if f.device.family != Family::Max {
         return Access::Yes;
     }
@@ -267,6 +290,9 @@ fn keyboards(confirmed: &BTreeSet<(u16, u16)>) -> Result<Vec<Found>, String> {
     if list.iter().any(|f| f.device.id == "max-wired" && access(f, confirmed) == Access::Yes) {
         list.retain(|f| f.device.id != "max-dongle");
     }
+    if list.iter().any(|f| f.device.id == "he-wired") {
+        list.retain(|f| f.device.id != "he-dongle");
+    }
     Ok(list)
 }
 
@@ -277,6 +303,9 @@ enum Links {
 }
 
 trait Device: Send {
+    fn screen(&mut self, _stream: &[u8], _step: &mut dyn FnMut(usize, usize)) -> Result<(), Fail> {
+        Err(Fail::Other("Only the F75 Max has a screen.".to_owned()))
+    }
     fn keys(&mut self, _job: &crate::keymap::Job) -> Result<crate::keymap::Layers, Fail> {
         Err(Fail::Other("Key assignment is not available for this keyboard yet.".to_owned()))
     }
@@ -286,6 +315,12 @@ trait Device: Send {
     fn label(&self) -> Option<&'static str>;
     fn apply(&mut self, edit: &Edit, progress: &mut dyn FnMut(f32)) -> Result<(bool, String), Fail>;
     fn reset(&mut self) -> Result<(bool, String), Fail>;
+    fn live_start(&mut self) -> Result<(), Fail> {
+        Ok(())
+    }
+    fn backup(&mut self, _: &std::path::Path, _: bool, _: &mut dyn FnMut(f32)) -> Result<(bool, String), Fail> {
+        Err(Fail::Other("Backup is only built for the F75 family so far.".to_owned()))
+    }
     /// Looks for links that came or went.
     fn links(&mut self, list: &[Found], confirmed: &BTreeSet<(u16, u16)>) -> Links;
     /// The battery level, or `None` if there is none to be had right now.
@@ -296,6 +331,46 @@ trait Device: Send {
 }
 
 impl<L: Link + Send> Device for Engine<L> {
+    /// Same file format as the normal app, so backups move between the two.
+    fn backup(&mut self, path: &std::path::Path, import: bool, progress: &mut dyn FnMut(f32)) -> Result<(bool, String), Fail> {
+        let fail = |m: &str| Fail::Other(m.to_owned());
+        let (Some(mut cur), Some(dev0)) = (self.cur.clone(), self.dev0.clone()) else {
+            return Err(fail("Connect the keyboard first."));
+        };
+        if !import {
+            let unread: Vec<&str> = ["led", "rgb", "colors"].into_iter().zip(self.readable)
+                .filter(|(_, ok)| !ok).map(|(n, _)| n).collect();
+            let text = format!(
+                "{{\n\"app\": \"aula-control\",\n\"version\": 1,\n\"led\": {:?},\n\"rgb\": {:?},\n\"colors\": {:?},\n\"unread\": {unread:?}\n}}\n",
+                dev0.led, dev0.rgb, dev0.colors
+            );
+            std::fs::write(path, text).map_err(|e| Fail::Other(e.to_string()))?;
+            return Ok((true, "Backup saved.".to_owned()));
+        }
+        let text = std::fs::read_to_string(path).map_err(|e| Fail::Other(e.to_string()))?;
+        let list = |key: &str| -> Option<Vec<u8>> {
+            let rest = text.split_once(&format!("\"{key}\""))?.1;
+            let body = rest.split_once('[')?.1.split_once(']')?.0;
+            body.split(',').map(|n| n.trim().parse().ok()).collect()
+        };
+        let (true, Some(led), Some(rgb), Some(colors)) =
+            (text.contains("\"aula-control\""), list("led"), list("rgb"), list("colors"))
+        else {
+            return Err(fail("This file is not an Aula Control backup."));
+        };
+        if led.len() != cur.led.len() || rgb.len() != cur.rgb.len() || colors.len() != cur.colors.len() {
+            return Err(fail("This backup was made for a different keyboard layout."));
+        }
+        let unread = text.split_once("\"unread\"").and_then(|x| x.1.split_once(']')).map_or("", |x| x.0);
+        if !unread.contains("\"led\"") { cur.led = led; }
+        if !unread.contains("\"rgb\"") && self.readable[1] { cur.rgb = rgb; }
+        if !unread.contains("\"colors\"") { cur.colors = colors; }
+        self.cur = Some(cur);
+        let none = Edit { mode: None, brightness: None, speed: None, color_index: None, palette: None,
+            sleep: None, keys: Vec::new(), max_lighting: None, max_settings: None };
+        Device::apply(self, &none, progress)
+    }
+
     fn keys(&mut self, job: &crate::keymap::Job) -> Result<crate::keymap::Layers, Fail> {
         Ok(crate::keymap::run(&mut self.link, job)?)
     }
@@ -425,6 +500,44 @@ impl MaxDevice {
 }
 
 impl Device for MaxDevice {
+    /// The Max cannot be asked for its keys, so the app remembers what it wrote.
+    fn keys(&mut self, job: &crate::keymap::Job) -> Result<crate::keymap::Layers, Fail> {
+        const FILE: &str = "max-keys.txt";
+        const LAYER: usize = 576;
+        let fail = |m: &str| Fail::Other(m.to_owned());
+        let Some(cable) = &self.cable else {
+            return Err(fail("Key assignment on the F75 Max needs the USB-C cable."));
+        };
+        let mut saved: Vec<u8> = crate::settings::read_text(FILE)
+            .split_whitespace()
+            .filter_map(|n| n.parse().ok())
+            .collect();
+        saved.resize(LAYER * 2, 0);
+        if !job.edits.is_empty() {
+            let layer = job.layer.min(1);
+            let start = LAYER * usize::from(layer);
+            let table = &mut saved[start..start + LAYER];
+            for &(led, code) in &job.edits {
+                if led == job.layout.fnk {
+                    return Err(fail("The Fn key cannot be changed."));
+                }
+                let i = usize::from(led) * 4;
+                table.get_mut(i..i + 4).ok_or_else(|| fail("That key is outside the layer."))?.copy_from_slice(&code);
+            }
+            if !cable.set_key_map(layer, table).map_err(Fail::Other)? {
+                return Err(fail("The keyboard did not accept the keys."));
+            }
+            let text: Vec<String> = saved.iter().map(u8::to_string).collect();
+            crate::settings::write_text(FILE, &text.join(" ")).map_err(|e| Fail::Other(e.to_string()))?;
+        }
+        Ok([Some(saved[..LAYER].to_vec()), Some(saved[LAYER..].to_vec())])
+    }
+
+    fn screen(&mut self, stream: &[u8], step: &mut dyn FnMut(usize, usize)) -> Result<(), Fail> {
+        let hw = self.cable.as_ref().ok_or_else(|| Fail::Other("The screen needs the USB-C cable.".to_owned()))?;
+        hw.upload_screen(stream, step).map_err(Fail::Other)
+    }
+
     fn connect(&mut self) -> Result<Probe, Fail> {
         Ok(Probe::Ready) // opening sends nothing
     }
@@ -575,8 +688,245 @@ impl Device for MaxDevice {
         false // the F75 Max does not say, and the current app shows none either
     }
 
-    fn live(&mut self, _: &[[u8; 3]]) -> Result<(), Fail> {
-        Err(Fail::Other("Not available on the F75 Max yet.".to_owned()))
+    fn live_start(&mut self) -> Result<(), Fail> {
+        let Some(cable) = &self.cable else {
+            return Err(Fail::Other("GIF lighting on the F75 Max needs the USB-C cable.".to_owned()));
+        };
+        cable.stream(&aula_protocol::max::live_begin(local_time()), false).map_err(Fail::Other)
+    }
+
+    fn live(&mut self, rgb: &[[u8; 3]]) -> Result<(), Fail> {
+        let Some(cable) = &self.cable else {
+            return Err(Fail::Other("GIF lighting on the F75 Max needs the USB-C cable.".to_owned()));
+        };
+        // Frames come in the board's key order. The stream wants the arrows last, after 97 and 98.
+        let keys = crate::MAX_LED.iter().zip(rgb).map(|(&led, &c)| (led, c));
+        let arrow = |led: u8| matches!(led, 99 | 100 | 102);
+        let mut lights: Vec<_> = keys.clone().filter(|k| !arrow(k.0)).collect();
+        lights.extend([(97, [0; 3]), (98, [0; 3])]);
+        lights.extend(keys.filter(|k| arrow(k.0)));
+        cable.stream(&aula_protocol::max::live_frame(&lights), true).map_err(Fail::Other)
+    }
+}
+
+/// The F75 HE link to use: the cable before the dongle.
+fn best_he<'a>(list: &'a [Found], confirmed: &BTreeSet<(u16, u16)>) -> Option<&'a Found> {
+    list.iter()
+        .filter(|f| f.device.family == Family::He && access(f, confirmed) == Access::Yes)
+        .min_by_key(|f| f.device.link != LinkKind::Wired)
+}
+
+struct HeDevice {
+    hw: He,
+    id: &'static str,
+    light: he::Lighting,
+    palette: [[u8; 3]; 7],
+    index: u8,
+    charging: bool,
+    /// Per-key colours, in the same block form as the F75's.
+    colors: Vec<u8>,
+}
+
+fn he_default() -> he::Lighting {
+    he::Lighting { mode: 8, rgb: [0x6e, 0x7b, 0xff], colorful: false, brightness: 4, speed: 3, direction: 0 }
+}
+
+fn he_table(colors: &Vec<u8>) -> Vec<u8> {
+    he::key_table(|i| if i < 126 { p::get_key_color(colors, i64::from(i)) } else { [0; 3] })
+}
+
+fn he_layer(raw: &[u8]) -> Vec<u8> {
+    raw.chunks_exact(4).flat_map(|c| he::to_f75([c[0], c[1], c[2], c[3]])).collect()
+}
+
+impl HeDevice {
+    fn open(f: &Found) -> Result<Self, String> {
+        Ok(Self { hw: He::open(f)?, id: f.device.id, light: he_default(), palette: crate::preview::CYCLE, index: 0, charging: false, colors: p::default_colors(126) })
+    }
+
+    /// Takes what the keyboard holds into the controls.
+    fn show(&mut self, mut l: he::Lighting) {
+        if l.mode == 0 {
+            l.rgb = self.light.rgb;
+            l.colorful = self.light.colorful;
+        }
+        l.brightness = l.brightness.max(1);
+        l.speed = l.speed.max(1);
+        self.index = if l.colorful {
+            7
+        } else if let Some(j) = self.palette.iter().position(|c| *c == l.rgb) {
+            j as u8
+        } else {
+            self.palette[0] = l.rgb;
+            0
+        };
+        self.light = l;
+    }
+}
+
+impl Device for HeDevice {
+    fn connect(&mut self) -> Result<Probe, Fail> {
+        let info = match self.hw.info() {
+            Ok(info) => info,
+            Err(CommError::Failed(_)) if !self.hw.wired => return Ok(Probe::Asleep),
+            Err(e) => return Err(e.into()),
+        };
+        if info.other_model {
+            return Err(Fail::Other("This is not an F75 HE: it names itself another Hall-effect model. Nothing was changed on it.".to_owned()));
+        }
+        self.charging = info.charging;
+        if let Some(l) = he::parse_lighting(&self.hw.lighting_block()?) {
+            self.show(l);
+        }
+        if self.light.mode == 20 {
+            for (i, c) in (0i64..).zip(self.hw.key_colours()?.chunks_exact(4)) {
+                p::set_key_color(&mut self.colors, i, [c[1], c[2], c[3]].map(i32::from));
+            }
+        }
+        Ok(Probe::Ready)
+    }
+
+    fn view(&self) -> Option<LedView> {
+        Some(LedView {
+            // 20 is per-key: no effect tile is lit.
+            mode: if self.light.mode == 20 { 0x80 } else { self.light.mode },
+            brightness: self.light.brightness,
+            speed: self.light.speed.saturating_sub(1),
+            color_index: self.index,
+            palette: self.palette,
+            sleep: 0,
+            colors: self.colors.clone(),
+            effects: Vec::new(),
+            max: None,
+        })
+    }
+
+    fn label(&self) -> Option<&'static str> {
+        DEVICES.iter().find(|d| d.id == self.id).map(|d| d.label)
+    }
+
+    fn apply(&mut self, edit: &Edit, progress: &mut dyn FnMut(f32)) -> Result<(bool, String), Fail> {
+        progress(0.1);
+        let (mut l, mut palette, mut index) = (self.light, self.palette, self.index);
+        // Painting keys means the per-key mode.
+        l.mode = if edit.keys.is_empty() { edit.mode.unwrap_or(l.mode) } else { 20 };
+        l.brightness = edit.brightness.unwrap_or(l.brightness).clamp(1, 9);
+        if let Some(s) = edit.speed {
+            l.speed = (s + 1).clamp(1, 5);
+        }
+        index = edit.color_index.unwrap_or(index).min(7);
+        if let Some((j, c)) = edit.palette {
+            palette[j.min(6)] = c;
+        }
+        l.colorful = index == 7;
+        if index < 7 {
+            l.rgb = palette[usize::from(index)];
+        }
+        let base = self.hw.lighting_block().ok().filter(|b| he::parse_lighting(b).is_some());
+        self.hw.set_lighting(&he::lighting_payload(&l, base))?;
+        (self.light, self.palette, self.index) = (l, palette, index);
+        if !edit.keys.is_empty() {
+            progress(0.5);
+            let mut colors = self.colors.clone();
+            for &(led, c) in &edit.keys {
+                p::set_key_color(&mut colors, i64::from(led), c.map(i32::from));
+            }
+            self.hw.set_key_colours(&he_table(&colors))?;
+            self.colors = colors;
+        }
+        progress(1.0);
+        Ok((true, "The keyboard acknowledged the lighting.".to_owned()))
+    }
+
+    fn reset(&mut self) -> Result<(bool, String), Fail> {
+        // The same writes as Apply. The keyboard's own reset command is never sent.
+        let l = he_default();
+        let base = self.hw.lighting_block().ok().filter(|b| he::parse_lighting(b).is_some());
+        let blank = p::default_colors(126);
+        self.hw.set_lighting(&he::lighting_payload(&he::Lighting { mode: 20, ..l }, base))?;
+        self.hw.set_key_colours(&he_table(&blank))?;
+        self.hw.set_lighting(&he::lighting_payload(&l, base))?;
+        self.colors = blank;
+        self.palette = crate::preview::CYCLE;
+        self.show(l);
+        Ok((true, "The lighting and per-key colours are back to their defaults.".to_owned()))
+    }
+
+    fn links(&mut self, list: &[Found], confirmed: &BTreeSet<(u16, u16)>) -> Links {
+        let Some(best) = best_he(list, confirmed) else { return Links::Gone };
+        if best.device.id == self.id {
+            return Links::Same;
+        }
+        match Self::open(best) {
+            Ok(next) => {
+                *self = next;
+                if matches!(self.connect(), Ok(Probe::Ready)) { Links::Changed } else { Links::Gone }
+            }
+            Err(_) => Links::Gone,
+        }
+    }
+
+    fn read_battery(&mut self) -> Result<Option<u8>, Fail> {
+        if self.hw.wired {
+            return Ok(None);
+        }
+        match self.hw.info() {
+            Ok(info) => {
+                self.charging = info.charging;
+                Ok(info.percent)
+            }
+            Err(CommError::Failed(_)) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    fn charging(&self, _: &[Found], _: bool) -> bool {
+        self.charging
+    }
+
+    fn live(&mut self, rgb: &[[u8; 3]]) -> Result<(), Fail> {
+        // One picture of an app-drawn effect, one colour per key in board order.
+        if self.light.mode != 20 {
+            let l = he::Lighting { mode: 20, ..self.light };
+            let base = self.hw.lighting_block().ok().filter(|b| he::parse_lighting(b).is_some());
+            self.hw.set_lighting(&he::lighting_payload(&l, base))?;
+            self.light = l;
+        }
+        let mut picture = p::default_colors(126);
+        for (&led, c) in he::LEDS.iter().zip(rgb) {
+            p::set_key_color(&mut picture, i64::from(led), c.map(i32::from));
+        }
+        Ok(self.hw.set_key_colours(&he_table(&picture))?)
+    }
+
+    fn keys(&mut self, job: &crate::keymap::Job) -> Result<crate::keymap::Layers, Fail> {
+        use crate::keymap::{Job, code_at, protected};
+        let fail = |m: &str| Fail::Other(m.to_owned());
+        let raw = self.hw.key_map(0)?;
+        let base = he_layer(&raw);
+        let known = job.layout.leds.iter().filter(|&&led| code_at(&base, led)[0] != 0xff).count();
+        if code_at(&base, job.layout.esc) != [0, 0, 0, 0x29] || known * 10 < job.layout.leds.len() * 9 {
+            return Err(fail("The key table does not match this layout, so nothing was written."));
+        }
+        let second = self.hw.key_map(1).ok();
+        if job.edits.is_empty() {
+            let second = second.map(|f| he_layer(&f)).filter(|f| *f != base);
+            return Ok([Some(base), second]);
+        }
+        let layer = job.layer.min(1);
+        let mut next = if layer == 0 { raw } else { second.ok_or_else(|| fail("The Fn layer could not be read."))? };
+        let shown = he_layer(&next);
+        for &(led, code) in &job.edits {
+            if led == job.layout.fnk || protected(code_at(&shown, led)) {
+                return Err(fail("The Fn key and special keys cannot be changed."));
+            }
+            let record = he::from_f75(code).ok_or_else(|| fail("That cannot be written on the F75 HE."))?;
+            let i = usize::from(led) * 4;
+            next.get_mut(i..i + 4).ok_or_else(|| fail("That key is outside the layer."))?.copy_from_slice(&record);
+        }
+        self.hw.set_key_map(layer, &next)?;
+        // Read it back.
+        self.keys(&Job { layout: job.layout, layer, edits: Vec::new() })
     }
 }
 
@@ -632,6 +982,8 @@ struct Worker {
     read_at: Instant,
     links_at: Instant,
     play: Option<Playing>,
+    music: Option<crate::music::Frame>,
+    tkl: bool,
     fails: u32,
 }
 
@@ -676,7 +1028,7 @@ impl Worker {
                                 family: f.device.family,
                                 wired: f.device.link == LinkKind::Wired,
                                 label: f.device.label,
-                                supported: f.device.supported && f.device.family != Family::He && access != Access::No,
+                                supported: f.device.supported && access != Access::No,
                                 ask: access == Access::Ask,
                                 refused: access == Access::No,
                             }
@@ -723,6 +1075,20 @@ impl Worker {
                     self.written(result);
                 }
             }
+            Command::Backup(path, import) => {
+                if import && self.play.take().is_some() {
+                    self.say(Reply::Playing(false));
+                }
+                let (replies, ctx) = (&self.replies, &self.ctx);
+                let result = match self.device.as_mut() {
+                    Some(d) => d.backup(&path, import, &mut |done| {
+                        let _ = replies.send(Reply::Progress(done));
+                        ctx.request_repaint();
+                    }),
+                    None => Err(Fail::Other("Connect the keyboard first.".to_owned())),
+                };
+                self.written(result);
+            }
             Command::ReadBattery => self.read_battery(),
             Command::ClearHistory => {
                 self.history.clear();
@@ -733,12 +1099,34 @@ impl Worker {
                 self.device = None;
                 self.remember = None;
             }
+            Command::Tkl(on) => self.tkl = on,
+            Command::Music(frame) => {
+                self.command(Command::Play(vec![(100, vec![[0; 3]; 80])]));
+                self.music = Some(frame);
+            }
             Command::Play(frames) => {
-                if self.device.is_some() && !frames.is_empty() {
+                self.music = None;
+                if let Some(Err(e)) = self.device.as_mut().map(|d| d.live_start()) {
+                    self.say(Reply::Failed(fail_text(e)));
+                } else if self.device.is_some() && !frames.is_empty() {
                     self.play = Some((frames, Instant::now()));
                     self.fails = 0;
                     self.say(Reply::Playing(true));
                 }
+            }
+            Command::Screen(stream) => {
+                self.play = None;
+                let Some(d) = self.device.as_mut() else { return self.say(Reply::Screen("No keyboard.".to_owned(), false)) };
+                let (replies, ctx) = (&self.replies, &self.ctx);
+                let done = d.screen(&stream, &mut |i, n| {
+                    let _ = replies.send(Reply::Screen(format!("Sending {}%", i * 100 / n), true));
+                    ctx.request_repaint();
+                });
+                let text = match done {
+                    Ok(()) => "The keyboard accepted the picture.".to_owned(),
+                    Err(e) => format!("{} The keyboard may keep showing its progress bar until a picture goes through.", fail_text(e)),
+                };
+                self.say(Reply::Screen(text, false));
             }
             Command::Stop => {
                 self.play = None;
@@ -772,7 +1160,11 @@ impl Worker {
         };
         let (label, family) = (f.device.label, f.device.family);
         self.device = None;
-        let opened = if family == Family::Max { MaxDevice::open(&self.confirmed).map(|d| Box::new(d) as Box<dyn Device>) } else { open_f75(f) };
+        let opened = match family {
+            Family::Max => MaxDevice::open(&self.confirmed).map(|d| Box::new(d) as Box<dyn Device>),
+            Family::He => HeDevice::open(f).map(|d| Box::new(d) as Box<dyn Device>),
+            Family::F75 => open_f75(f),
+        };
         let mut d = match opened {
             Ok(d) => d,
             Err(e) => return self.say(Reply::Failed(e)),
@@ -786,7 +1178,11 @@ impl Worker {
             return self.say(Reply::Failed("The keyboard sent nothing usable.".to_owned()));
         };
         self.remember = Some((label, family));
-        self.family = if family == Family::Max { "max" } else { "f75" };
+        self.family = match family {
+            Family::Max => "max",
+            Family::He => "he",
+            Family::F75 => "f75",
+        };
         self.history = battery::load(self.family);
         self.charge = Charge::default();
         self.charging = false;
@@ -849,6 +1245,9 @@ impl Worker {
     }
 
     fn tick(&mut self) {
+        if self.play.is_none() {
+            self.music = None; // ends the sound thread
+        }
         if self.play.is_some() {
             self.play_frame();
         } else if self.device.is_some() {
@@ -867,8 +1266,8 @@ impl Worker {
         let Some((label, family)) = self.remember else { return };
         let Ok(list) = keyboards(&self.confirmed) else { return };
         let at = list.iter().position(|f| {
-            if family == Family::Max {
-                f.device.family == Family::Max && access(f, &self.confirmed) == Access::Yes
+            if family != Family::F75 {
+                f.device.family == family && access(f, &self.confirmed) == Access::Yes
             } else {
                 f.device.label == label
             }
@@ -888,7 +1287,10 @@ impl Worker {
             at = at.saturating_sub(u64::from(f.0));
             here
         });
-        match d.live(&frame.unwrap_or(&frames[0]).1) {
+        let drawn = self.music.as_ref().and_then(|m| m.lock().ok().map(|f| f.clone()));
+        let shown = drawn.as_deref().unwrap_or(&frame.unwrap_or(&frames[0]).1);
+        let tkl = self.tkl.then(|| aula_protocol::live::to_f87(shown));
+        match d.live(tkl.as_deref().unwrap_or(shown)) {
             Ok(()) => self.fails = 0,
             Err(e) => {
                 self.fails += 1;
@@ -902,5 +1304,26 @@ impl Worker {
                 }
             }
         }
+    }
+}
+
+/// The clock page of the live stream also sets the keyboard's clock, so it must be right.
+fn local_time() -> [u8; 7] {
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetLocalTime(time: *mut [u16; 8]);
+        }
+        let mut t = [0u16; 8];
+        // SAFETY: SYSTEMTIME is eight u16 fields.
+        unsafe { GetLocalTime(&mut t) };
+        let [year, month, weekday, day, hour, minute, second, _] = t;
+        [year.saturating_sub(2000), month, day, hour, minute, second, weekday].map(|v| v as u8)
+    }
+    #[cfg(not(windows))]
+    {
+        let t = crate::win::local();
+        [t.year - 100, t.month + 1, t.day, t.hour, t.min, t.sec, t.weekday].map(|v| v as u8)
     }
 }
